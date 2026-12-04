@@ -5,22 +5,22 @@ project(gtasa_android C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-# android_native_app_glue ships with the NDK; build it into libmain.so so the
-# APK needs no extra shared object.
-add_library(native_app_glue STATIC
+# android.app.NativeActivity looks up ANativeActivity_onCreate with dlsym, so
+# that object must be linked in explicitly. Compiling android_native_app_glue.c
+# into libmain.so directly keeps it (a static library member would be dropped
+# as unreferenced, and the app would crash before android_main runs).
+add_library(main SHARED
+    main.c
     ${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c)
-target_include_directories(native_app_glue PUBLIC
-    ${ANDROID_NDK}/sources/android/native_app_glue)
-target_link_libraries(native_app_glue android log)
 
-# android.app.NativeActivity loads "libmain.so" (android.app.lib_name).
-add_library(main SHARED main.c)
+target_include_directories(main PRIVATE
+    ${ANDROID_NDK}/sources/android/native_app_glue)
 
 target_compile_options(main PRIVATE -Wall -Wextra -O2)
 
 target_link_libraries(main
-    native_app_glue
     android
     log
     EGL
-    GLESv2)
+    GLESv2
+    m)

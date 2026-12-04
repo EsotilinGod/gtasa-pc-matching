@@ -56,6 +56,24 @@ jobs:
         working-directory: port/android
         run: gradle assembleDebug --no-daemon --stacktrace
 
+      - name: Verify NativeActivity entry point
+        run: |
+          python3 - <<'PY'
+          import subprocess, sys, zipfile
+
+          apk = "port/android/app/build/outputs/apk/debug/app-debug.apk"
+          member = "lib/arm64-v8a/libmain.so"
+          with zipfile.ZipFile(apk) as z:
+              z.extract(member, "/tmp/apkcheck")
+          symbols = subprocess.check_output(
+              ["readelf", "--dyn-syms", "-W", "/tmp/apkcheck/" + member],
+              text=True,
+          )
+          if "ANativeActivity_onCreate" not in symbols:
+              sys.exit("libmain.so is missing ANativeActivity_onCreate")
+          print("ANativeActivity_onCreate is exported")
+          PY
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
