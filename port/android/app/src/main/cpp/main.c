@@ -1,48 +1,24 @@
 /*
- * Build 1 of the Android port: toolchain, window and GL ES 2 proof.
+ * Build 2 of the Android port: the SDL2 backend.
  *
- * This is deliberately not the game yet. It opens a fullscreen EGL surface on
- * android.app.NativeActivity, clears it with an animated pattern and reacts to
- * touch, so the APK pipeline (NDK, CMake, Gradle, signing, install) is proven
- * end to end before the port's platform layer is wired in.
+ * SDL2 now owns the window, the GL ES 2 context, input and lifecycle, through
+ * its Android activity (org.libsdl.app.SDLActivity). The game's platform layer
+ * will sit on this exact interface in build 3. For now the same colour-band
+ * scene as build 1 proves the whole chain: Gradle -> SDLActivity -> JNI ->
+ * SDL_main -> GL ES 2 -> swap.
  */
 
-#include <android/input.h>
-#include <android/log.h>
-#include <android/native_window.h>
-#include <android_native_app_glue.h>
+#include <SDL.h>
 
-#include <EGL/egl.h>
 #include <GLES2/gl2.h>
 
 #include <math.h>
 #include <stdbool.h>
-#include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 #define LOG_TAG "gtasa-android"
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
-
-typedef struct {
-    struct android_app *app;
-
-    EGLDisplay display;
-    EGLSurface surface;
-    EGLContext context;
-
-    int32_t width;
-    int32_t height;
-
-    bool have_surface;
-    bool animating;
-
-    float hue;          /* 0..1, moved by touch */
-    double started_at;
-    double fps_mark;
-    int frames;
-} app_state;
 
 static double now_seconds(void)
 {
@@ -58,8 +34,7 @@ static void hsv_to_rgb(float h, float s, float v, float *r, float *g, float *b)
     float m = v - c;
     float rr = 0.0f, gg = 0.0f, bb = 0.0f;
 
-    int sector = (int)(h * 6.0f) % 6;
-    switch (sector) {
+    switch ((int)(h * 6.0f) % 6) {
     case 0: rr = c; gg = x; break;
     case 1: rr = x; gg = c; break;
     case 2: gg = c; bb = x; break;
@@ -73,274 +48,164 @@ static void hsv_to_rgb(float h, float s, float v, float *r, float *g, float *b)
     *b = bb + m;
 }
 
-static bool egl_start(app_state *s)
+static void draw(float hue, double t, int w, int h)
 {
-    if (s->app->window == NULL) {
-        return false;
-    }
-
-    s->display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (s->display == EGL_NO_DISPLAY) {
-        LOGE("eglGetDisplay failed");
-        return false;
-    }
-
-    EGLint major = 0, minor = 0;
-    if (!eglInitialize(s->display, &major, &minor)) {
-        LOGE("eglInitialize failed: 0x%x", eglGetError());
-        return false;
-    }
-    LOGI("EGL %d.%d", major, minor);
-
-    const EGLint config_attribs[] = {
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-        EGL_RED_SIZE, 8,
-        EGL_GREEN_SIZE, 8,
-        EGL_BLUE_SIZE, 8,
-        EGL_ALPHA_SIZE, 8,
-        EGL_DEPTH_SIZE, 16,
-        EGL_NONE
-    };
-
-    EGLConfig config;
-    EGLint num_configs = 0;
-    if (!eglChooseConfig(s->display, config_attribs, &config, 1, &num_configs) ||
-        num_configs < 1) {
-        LOGE("eglChooseConfig found no ES2 window config: 0x%x", eglGetError());
-        return false;
-    }
-
-    EGLint native_format = 0;
-    eglGetConfigAttrib(s->display, config, EGL_NATIVE_VISUAL_ID, &native_format);
-    ANativeWindow_setBuffersGeometry(s->app->window, 0, 0, native_format);
-
-    s->surface = eglCreateWindowSurface(s->display, config, s->app->window, NULL);
-    if (s->surface == EGL_NO_SURFACE) {
-        LOGE("eglCreateWindowSurface failed: 0x%x", eglGetError());
-        return false;
-    }
-
-    const EGLint context_attribs[] = {
-        EGL_CONTEXT_CLIENT_VERSION, 2,
-        EGL_NONE
-    };
-    s->context = eglCreateContext(s->display, config, EGL_NO_CONTEXT, context_attribs);
-    if (s->context == EGL_NO_CONTEXT) {
-        LOGE("eglCreateContext failed: 0x%x", eglGetError());
-        return false;
-    }
-
-    if (!eglMakeCurrent(s->display, s->surface, s->surface, s->context)) {
-        LOGE("eglMakeCurrent failed: 0x%x", eglGetError());
-        return false;
-    }
-
-    eglSwapInterval(s->display, 1);
-    eglQuerySurface(s->display, s->surface, EGL_WIDTH, &s->width);
-    eglQuerySurface(s->display, s->surface, EGL_HEIGHT, &s->height);
-
-    LOGI("GL ES: %s | %s", glGetString(GL_VERSION), glGetString(GL_RENDERER));
-    LOGI("surface %dx%d", s->width, s->height);
-
-    s->have_surface = true;
-    s->fps_mark = now_seconds();
-    s->frames = 0;
-    return true;
-}
-
-static void egl_stop(app_state *s)
-{
-    if (s->display != EGL_NO_DISPLAY) {
-        eglMakeCurrent(s->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        if (s->context != EGL_NO_CONTEXT) {
-            eglDestroyContext(s->display, s->context);
-        }
-        if (s->surface != EGL_NO_SURFACE) {
-            eglDestroySurface(s->display, s->surface);
-        }
-        eglTerminate(s->display);
-    }
-
-    s->display = EGL_NO_DISPLAY;
-    s->surface = EGL_NO_SURFACE;
-    s->context = EGL_NO_CONTEXT;
-    s->have_surface = false;
-}
-
-static void draw_frame(app_state *s)
-{
-    if (!s->have_surface) {
-        return;
-    }
-
-    if (s->width <= 0 || s->height <= 0) {
-        eglQuerySurface(s->display, s->surface, EGL_WIDTH, &s->width);
-        eglQuerySurface(s->display, s->surface, EGL_HEIGHT, &s->height);
-    }
-
-    double t = now_seconds() - s->started_at;
-
     float r, g, b;
-    hsv_to_rgb(s->hue, 0.55f, 0.10f, &r, &g, &b);
 
-    glViewport(0, 0, s->width, s->height);
+    glViewport(0, 0, w, h);
     glDisable(GL_SCISSOR_TEST);
+
+    hsv_to_rgb(hue, 0.55f, 0.10f, &r, &g, &b);
     glClearColor(r, g, b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 
-    /* A few scrolling bands, so a frozen frame is obvious at a glance. */
     glEnable(GL_SCISSOR_TEST);
     const int bands = 9;
-    int band_h = s->height / bands;
+    int band_h = h / bands;
     for (int i = 0; i < bands; i++) {
         float phase = (float)t * 0.15f + (float)i / (float)bands;
-        float h = fmodf(s->hue + phase, 1.0f);
-        hsv_to_rgb(h, 0.75f, 0.95f, &r, &g, &b);
+        float hh = fmodf(hue + phase, 1.0f);
+        hsv_to_rgb(hh, 0.75f, 0.95f, &r, &g, &b);
 
         int offset = (int)(fmodf((float)t * 90.0f + (float)i * 47.0f,
-                                 (float)(s->width + 240))) - 120;
-        int x = offset;
-        int w = s->width / 3;
+                                 (float)(w + 240))) - 120;
+        int bw = w / 3;
+        int x = offset < 0 ? 0 : offset;
+        int cw = offset < 0 ? bw + offset : bw;
+        if (cw < 1) {
+            cw = 1;
+        }
 
-        glScissor(x < 0 ? 0 : x,
-                  i * band_h,
-                  x < 0 ? w + x : w,
-                  band_h - 2);
+        glScissor(x, i * band_h, cw, band_h - 2);
         glClearColor(r, g, b, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
     }
     glDisable(GL_SCISSOR_TEST);
-
-    eglSwapBuffers(s->display, s->surface);
-
-    s->frames++;
-    double now = now_seconds();
-    if (now - s->fps_mark >= 2.0) {
-        LOGI("%.1f fps, %dx%d, hue %.2f",
-             (double)s->frames / (now - s->fps_mark),
-             s->width, s->height, s->hue);
-        s->frames = 0;
-        s->fps_mark = now;
-    }
 }
 
-static int32_t handle_input(struct android_app *app, AInputEvent *event)
+int main(int argc, char *argv[])
 {
-    app_state *s = (app_state *)app->userData;
+    (void)argc;
+    (void)argv;
 
-    if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) {
-        return 0;
-    }
+    SDL_Log("GTA SA Android port, build 2 (SDL2 %d.%d.%d), compiled %s %s",
+            SDL_MAJOR_VERSION, SDL_MINOR_VERSION, SDL_PATCHLEVEL,
+            __DATE__, __TIME__);
 
-    int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
-    if (action == AMOTION_EVENT_ACTION_DOWN ||
-        action == AMOTION_EVENT_ACTION_MOVE ||
-        action == AMOTION_EVENT_ACTION_POINTER_DOWN) {
-
-        size_t index = (size_t)(AMotionEvent_getAction(event) >>
-                                AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
-        float x = AMotionEvent_getX(event, index);
-        float y = AMotionEvent_getY(event, index);
-
-        if (s->width > 0) {
-            s->hue = fmodf(x / (float)s->width + 0.0001f, 1.0f);
-        }
-        if (action != AMOTION_EVENT_ACTION_MOVE) {
-            LOGI("touch %.0f,%.0f -> hue %.2f", x, y, s->hue);
-        }
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
+        SDL_Log("SDL_Init failed: %s", SDL_GetError());
         return 1;
     }
 
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 16);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+
+    SDL_Window *window = SDL_CreateWindow(
+        "GTA SA Port", 0, 0, 0, 0,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_SHOWN);
+    if (window == NULL) {
+        SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+
+    SDL_GLContext context = SDL_GL_CreateContext(window);
+    if (context == NULL) {
+        SDL_Log("SDL_GL_CreateContext failed: %s", SDL_GetError());
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+    SDL_GL_MakeCurrent(window, context);
+    SDL_GL_SetSwapInterval(1);
+
+    int w = 0, h = 0;
+    SDL_GL_GetDrawableSize(window, &w, &h);
+
+    SDL_Log("GL: %s | %s", glGetString(GL_VERSION), glGetString(GL_RENDERER));
+    SDL_Log("drawable %dx%d, video driver %s", w, h, SDL_GetCurrentVideoDriver());
+
+    bool running = true;
+    bool paused = false;
+    float hue = 0.58f;
+    double started = now_seconds();
+    double fps_mark = started;
+    int frames = 0;
+
+    while (running) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            switch (event.type) {
+            case SDL_QUIT:
+                running = false;
+                break;
+
+            case SDL_APP_WILLENTERBACKGROUND:
+                SDL_Log("background");
+                paused = true;
+                break;
+
+            case SDL_APP_DIDENTERFOREGROUND:
+                SDL_Log("foreground");
+                paused = false;
+                break;
+
+            case SDL_FINGERDOWN:
+            case SDL_FINGERMOTION:
+                hue = fmodf(event.tfinger.x + 0.0001f, 1.0f);
+                if (event.type == SDL_FINGERDOWN) {
+                    SDL_Log("touch %.2f,%.2f -> hue %.2f",
+                            event.tfinger.x, event.tfinger.y, hue);
+                }
+                break;
+
+            case SDL_MOUSEBUTTONDOWN:
+            case SDL_MOUSEMOTION:
+                if (w > 0) {
+                    hue = fmodf((float)event.motion.x / (float)w + 0.0001f, 1.0f);
+                }
+                break;
+
+            case SDL_WINDOWEVENT:
+                if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+                    event.window.event == SDL_WINDOWEVENT_RESIZED) {
+                    SDL_GL_GetDrawableSize(window, &w, &h);
+                    SDL_Log("resized %dx%d", w, h);
+                }
+                break;
+
+            default:
+                break;
+            }
+        }
+
+        if (paused) {
+            SDL_Delay(50);
+            continue;
+        }
+
+        draw(hue, now_seconds() - started, w, h);
+        SDL_GL_SwapWindow(window);
+
+        frames++;
+        double now = now_seconds();
+        if (now - fps_mark >= 2.0) {
+            SDL_Log("%.1f fps, %dx%d, hue %.2f",
+                    (double)frames / (now - fps_mark), w, h, hue);
+            frames = 0;
+            fps_mark = now;
+        }
+    }
+
+    SDL_GL_DeleteContext(context);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    SDL_Log("exit");
     return 0;
-}
-
-static void handle_cmd(struct android_app *app, int32_t cmd)
-{
-    app_state *s = (app_state *)app->userData;
-
-    switch (cmd) {
-    case APP_CMD_INIT_WINDOW:
-        LOGI("APP_CMD_INIT_WINDOW");
-        if (s->app->window != NULL) {
-            if (!s->have_surface) {
-                egl_start(s);
-            }
-            s->animating = true;
-        }
-        break;
-
-    case APP_CMD_TERM_WINDOW:
-        LOGI("APP_CMD_TERM_WINDOW");
-        egl_stop(s);
-        break;
-
-    case APP_CMD_GAINED_FOCUS:
-        LOGI("APP_CMD_GAINED_FOCUS");
-        s->animating = true;
-        break;
-
-    case APP_CMD_LOST_FOCUS:
-        LOGI("APP_CMD_LOST_FOCUS");
-        s->animating = false;
-        break;
-
-    case APP_CMD_WINDOW_RESIZED:
-    case APP_CMD_CONFIG_CHANGED:
-        if (s->have_surface) {
-            eglQuerySurface(s->display, s->surface, EGL_WIDTH, &s->width);
-            eglQuerySurface(s->display, s->surface, EGL_HEIGHT, &s->height);
-            LOGI("resized to %dx%d", s->width, s->height);
-        }
-        break;
-
-    case APP_CMD_DESTROY:
-        LOGI("APP_CMD_DESTROY");
-        egl_stop(s);
-        break;
-
-    default:
-        break;
-    }
-}
-
-void android_main(struct android_app *app)
-{
-    app_state state;
-    memset(&state, 0, sizeof(state));
-    state.app = app;
-    state.display = EGL_NO_DISPLAY;
-    state.surface = EGL_NO_SURFACE;
-    state.context = EGL_NO_CONTEXT;
-    state.hue = 0.58f;
-    state.animating = true;
-    state.started_at = now_seconds();
-
-    app->userData = &state;
-    app->onAppCmd = handle_cmd;
-    app->onInputEvent = handle_input;
-
-    LOGI("GTA SA Android port, build 1 (%s %s)", __DATE__, __TIME__);
-
-    while (true) {
-        int events = 0;
-        struct android_poll_source *source = NULL;
-
-        int timeout = (state.have_surface && state.animating) ? 0 : -1;
-        while (ALooper_pollOnce(timeout, NULL, &events, (void **)&source) >= 0) {
-            if (source != NULL) {
-                source->process(app, source);
-            }
-            if (app->destroyRequested) {
-                egl_stop(&state);
-                LOGI("exit");
-                return;
-            }
-            timeout = 0;
-        }
-
-        if (state.have_surface && state.animating) {
-            draw_frame(&state);
-        }
-    }
 }

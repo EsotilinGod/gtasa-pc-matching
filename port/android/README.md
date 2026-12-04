@@ -8,14 +8,21 @@ The APK contains **no game assets**. You need your own copy of PC GTA San
 Andreas 1.0 on the phone; the app will ask for that folder on first run once
 the platform layer lands.
 
-## Build 1
+## Build 2
 
-- `app/src/main/cpp/main.c` — `android_main` on `native_app_glue`, EGL + GL ES 2,
-  lifecycle handling (`APP_CMD_INIT_WINDOW` / `TERM_WINDOW` / focus), touch input.
-- `app/src/main/cpp/CMakeLists.txt` — arm64-v8a shared library `libmain.so`.
-- `app/src/main/AndroidManifest.xml` — `android.app.NativeActivity`, no Java.
-- `.github/workflows/android.yml` — builds `app-debug.apk` on every push that
-  touches `port/android/`, uploads it as an artifact.
+- SDL2 built from source for Android (`third_party/SDL2`, fetched by
+  `tools/fetch-sdl2.sh`), with its own `SDLActivity` Java layer.
+- `app/src/main/cpp/main.c` — `SDL_main`, SDL2 window, GL ES 2 context, touch,
+  background/foreground lifecycle, FPS logging.
+- `app/src/main/cpp/CMakeLists.txt` — links `SDL2::SDL2` and builds
+  `libmain.so`; both are packaged in the APK.
+- CI verifies the APK contains `libSDL2.so` and that `libmain.so` exports
+  `SDL_main`.
+
+## Build 1 (superseded)
+
+NativeActivity + raw EGL, no SDL. Kept in git history; its crash was a missing
+`ANativeActivity_onCreate` export, fixed in `f60f501`.
 
 ## Build locally
 
@@ -23,6 +30,7 @@ the platform layer lands.
 export ANDROID_SDK_ROOT=/path/to/android-sdk
 export ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/26.1.10909125
 cd port/android
+sh tools/fetch-sdl2.sh
 gradle assembleDebug
 # app/build/outputs/apk/debug/app-debug.apk
 ```

@@ -4,3 +4,5 @@ local.properties
 *.iml
 .idea/
 .cxx/
+third_party/
+app/src/main/java/org/
