@@ -1,6 +1,9 @@
 #!/bin/sh
-# Fetch SDL2 for the Android build and copy its Java activity classes into the
-# app. Run once locally; CI runs it on every build (cached).
+# Fetch the SDL2 sources used by the Android build.
+#
+# The Java activity classes SDL2 needs are vendored in app/src/main/java/org/
+# (zlib licence), so this only fetches the C sources and removes SDL2's own
+# Gradle template: its bundled gradle-wrapper.jar trips CI wrapper validation.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -19,7 +22,6 @@ if [ ! -f "$DEST/CMakeLists.txt" ]; then
     rm -rf "$TMP"
 fi
 
-mkdir -p app/src/main/java
-cp -r "$DEST/android-project/app/src/main/java/org" app/src/main/java/
+rm -rf "$DEST/android-project"
 
 echo "SDL2 ready at $DEST"
