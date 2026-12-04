@@ -1,28 +1,46 @@
 # Android port
 
-Native Android port of the PC decompilation. **Build 1** is the toolchain and
-packaging proof: a real APK that installs, opens a fullscreen GL ES 2 surface
-and reacts to touch. The game itself is wired in from build 2 onwards.
+Native Android port of the PC decompilation. The APK contains **no game
+assets**: you need your own copy of PC GTA San Andreas 1.0 on the phone.
 
-The APK contains **no game assets**. You need your own copy of PC GTA San
-Andreas 1.0 on the phone; the app will ask for that folder on first run once
-the platform layer lands.
+## Build 3 — the game
 
-## Build 2
+- `port/android/game/CMakeLists.txt` builds the same sources as the Linux port:
+  `src/Game` and `src/RenderWare` (minus the platform units), the game's
+  third-party libraries (libjpeg 6b, zlib 1.1.3, libpng 1.0.12), the port's
+  platform layer (`port/linux/platform`), and RWMBR's GL ES 2 renderer.
+- `PLATFORM_LINUX`, `GTA_PORT`, `NONMATCHING`, `NOASM` and `GTA_FIXES`, as on
+  Linux; the game's `gnu++98`, `-funsigned-char` and precompiled header are kept.
+- Audio, user tracks and movies use the Linux port's null backends for now.
+- The render queue's GL ES 2 backend is linked as the only one
+  (`RQ_SINGLE_BACKEND`), so there is no symbol-prefixing step.
+- `app/src/main/cpp/main.c` is `SDL_main`: it redirects stdout/stderr to
+  logcat, sets `GTASA_DATA`/`GTASA_USER_DIR`, and calls `gtasa_main()`
+  (`port/linux/platform/osw_linux.cpp`, built for Android).
+- `GateActivity` checks the player's game folder and storage access before
+  starting `SDLActivity`; it does not start the game without them.
 
-- SDL2 built from source for Android (`third_party/SDL2`, fetched by
-  `tools/fetch-sdl2.sh`), with its own `SDLActivity` Java layer.
-- `app/src/main/cpp/main.c` — `SDL_main`, SDL2 window, GL ES 2 context, touch,
-  background/foreground lifecycle, FPS logging.
-- `app/src/main/cpp/CMakeLists.txt` — links `SDL2::SDL2` and builds
-  `libmain.so`; both are packaged in the APK.
-- CI verifies the APK contains `libSDL2.so` and that `libmain.so` exports
-  `SDL_main`.
+### Game files
+
+Copy the PC game into:
+
+```
+/storage/emulated/0/GTA-SA/
+    models/   data/   audio/   anim/   text/   movies/   ...
+```
+
+`models/gta3.img` and `data/gta.dat` must exist. On Android 11+ the app asks
+for "All files access" so native code can read that folder. Saves and
+`gta_sa.set` go to the app's internal files folder, not the game folder.
+
+## Build 2 (superseded)
+
+SDL2 built from source for Android, `SDLActivity`, GL ES 2 context, touch.
 
 ## Build 1 (superseded)
 
-NativeActivity + raw EGL, no SDL. Kept in git history; its crash was a missing
-`ANativeActivity_onCreate` export, fixed in `f60f501`.
+NativeActivity + raw EGL. Its crash was a missing `ANativeActivity_onCreate`
+export, fixed in `f60f501`.
 
 ## Build locally
 
@@ -31,6 +49,7 @@ export ANDROID_SDK_ROOT=/path/to/android-sdk
 export ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/26.1.10909125
 cd port/android
 sh tools/fetch-sdl2.sh
+sh tools/fetch-rw36.sh
 gradle assembleDebug
 # app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -43,17 +62,19 @@ Needs JDK 17, Android SDK 34, build-tools 34.0.0, NDK 26.1.10909125, CMake 3.22.
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK is signed with the standard debug key, so it installs directly.
-Tapping the screen changes the clear colour and logs the touch to logcat under
-the `gtasa-android` tag.
+Logs (including the game's stdout/stderr) are under the `gtasa-android` tag:
+
+```sh
+adb logcat -s gtasa-android
+```
 
 ## Roadmap
 
 | Build | What lands |
 |---|---|
 | 1 | APK pipeline, window, GL ES 2 context, touch |
-| 2 | SDL2 Android backend + the port's platform layer (`osw_android.cpp`) |
-| 3 | Game files importer (SAF), asset mounting, case-insensitive paths |
-| 4 | Touch controls, menus, physical controller |
-| 5 | OpenAL Soft audio, movies |
+| 2 | SDL2 Android backend |
+| 3 | The game: src/, platform layer, GL ES 2 renderer, game-folder gate |
+| 4 | Touch controls (on-screen pad), menus, physical controller |
+| 5 | Audio (OpenAL Soft), movies (FFmpeg), user tracks |
 | 6 | Performance pass, release signing |

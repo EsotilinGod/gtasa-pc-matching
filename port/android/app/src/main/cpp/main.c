@@ -1,211 +1,134 @@
 /*
- * Build 2 of the Android port: the SDL2 backend.
+ * The Android entry point.
  *
- * SDL2 now owns the window, the GL ES 2 context, input and lifecycle, through
- * its Android activity (org.libsdl.app.SDLActivity). The game's platform layer
- * will sit on this exact interface in build 3. For now the same colour-band
- * scene as build 1 proves the whole chain: Gradle -> SDLActivity -> JNI ->
- * SDL_main -> GL ES 2 -> swap.
+ * SDLActivity loads libSDL2.so and libmain.so and calls SDL_main (SDL.h renames
+ * main() to it). This sets up the folders the game expects, redirects the
+ * game's stdout/stderr to logcat, and runs the Linux port's entry point
+ * (port/linux/platform/osw_linux.cpp, gtasa_main).
+ *
+ * The game files are the player's own: /storage/emulated/0/GTA-SA must hold
+ * models/, data/, audio/ ... (models/gta3.img and data/gta.dat are checked by
+ * PortSelectDataDirectory). Nothing of the game ships in the APK.
  */
 
 #include <SDL.h>
 
-#include <GLES2/gl2.h>
+#include <android/log.h>
 
-#include <math.h>
-#include <stdbool.h>
+#include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <time.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define LOG_TAG "gtasa-android"
 
-static double now_seconds(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
-}
+/* The folder the player copies the PC game into (GateActivity checks it too). */
+#define GAME_DIR "/storage/emulated/0/GTA-SA"
 
-static void hsv_to_rgb(float h, float s, float v, float *r, float *g, float *b)
-{
-    float c = v * s;
-    float x = c * (1.0f - fabsf(fmodf(h * 6.0f, 2.0f) - 1.0f));
-    float m = v - c;
-    float rr = 0.0f, gg = 0.0f, bb = 0.0f;
+extern int gtasa_main(int argc, char **argv);
 
-    switch ((int)(h * 6.0f) % 6) {
-    case 0: rr = c; gg = x; break;
-    case 1: rr = x; gg = c; break;
-    case 2: gg = c; bb = x; break;
-    case 3: gg = x; bb = c; break;
-    case 4: rr = x; bb = c; break;
-    default: rr = c; bb = x; break;
+/* ---- the game's stdout/stderr into logcat --------------------------------- */
+
+static void *logcat_reader(void *arg)
+{
+    int fd = (int)(intptr_t)arg;
+    char buffer[1024];
+
+    for (;;) {
+        ssize_t n = read(fd, buffer, sizeof(buffer) - 1);
+        if (n <= 0)
+            break;
+        buffer[n] = 0;
+        __android_log_write(ANDROID_LOG_INFO, LOG_TAG, buffer);
     }
-
-    *r = rr + m;
-    *g = gg + m;
-    *b = bb + m;
+    return NULL;
 }
 
-static void draw(float hue, double t, int w, int h)
+static void logcat_start(void)
 {
-    float r, g, b;
+    int fds[2];
+    pthread_t thread;
 
-    glViewport(0, 0, w, h);
-    glDisable(GL_SCISSOR_TEST);
-
-    hsv_to_rgb(hue, 0.55f, 0.10f, &r, &g, &b);
-    glClearColor(r, g, b, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-
-    glEnable(GL_SCISSOR_TEST);
-    const int bands = 9;
-    int band_h = h / bands;
-    for (int i = 0; i < bands; i++) {
-        float phase = (float)t * 0.15f + (float)i / (float)bands;
-        float hh = fmodf(hue + phase, 1.0f);
-        hsv_to_rgb(hh, 0.75f, 0.95f, &r, &g, &b);
-
-        int offset = (int)(fmodf((float)t * 90.0f + (float)i * 47.0f,
-                                 (float)(w + 240))) - 120;
-        int bw = w / 3;
-        int x = offset < 0 ? 0 : offset;
-        int cw = offset < 0 ? bw + offset : bw;
-        if (cw < 1) {
-            cw = 1;
-        }
-
-        glScissor(x, i * band_h, cw, band_h - 2);
-        glClearColor(r, g, b, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-    }
-    glDisable(GL_SCISSOR_TEST);
+    if (pipe(fds) != 0)
+        return;
+    dup2(fds[1], STDOUT_FILENO);
+    dup2(fds[1], STDERR_FILENO);
+    close(fds[1]);
+    setvbuf(stdout, NULL, _IONBF, 0);
+    setvbuf(stderr, NULL, _IONBF, 0);
+    if (pthread_create(&thread, NULL, logcat_reader, (void *)(intptr_t)fds[0]) == 0)
+        pthread_detach(thread);
 }
 
-int main(int argc, char *argv[])
+/* ---- the folders --------------------------------------------------------- */
+
+static int game_files_at(const char *dir)
 {
+    char path[1024];
+
+    snprintf(path, sizeof(path), "%s/models/gta3.img", dir);
+    if (access(path, R_OK) != 0)
+        return 0;
+    snprintf(path, sizeof(path), "%s/data/gta.dat", dir);
+    return access(path, R_OK) == 0;
+}
+
+int main(int argc, char **argv)
+{
+    static char game[1024];
+    static char user[1024];
+    const char *dir = GAME_DIR;
+    const char *external, *internal;
+    char *args[2];
+    int result;
+
     (void)argc;
     (void)argv;
 
-    SDL_Log("GTA SA Android port, build 2 (SDL2 %d.%d.%d), compiled %s %s",
-            SDL_MAJOR_VERSION, SDL_MINOR_VERSION, SDL_PATCHLEVEL,
-            __DATE__, __TIME__);
+    logcat_start();
 
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
-        SDL_Log("SDL_Init failed: %s", SDL_GetError());
-        return 1;
-    }
-
-    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
-
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 16);
-    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-
-    SDL_Window *window = SDL_CreateWindow(
-        "GTA SA Port", 0, 0, 0, 0,
-        SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_SHOWN);
-    if (window == NULL) {
-        SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
-        SDL_Quit();
-        return 1;
-    }
-
-    SDL_GLContext context = SDL_GL_CreateContext(window);
-    if (context == NULL) {
-        SDL_Log("SDL_GL_CreateContext failed: %s", SDL_GetError());
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return 1;
-    }
-    SDL_GL_MakeCurrent(window, context);
-    SDL_GL_SetSwapInterval(1);
-
-    int w = 0, h = 0;
-    SDL_GL_GetDrawableSize(window, &w, &h);
-
-    SDL_Log("GL: %s | %s", glGetString(GL_VERSION), glGetString(GL_RENDERER));
-    SDL_Log("drawable %dx%d, video driver %s", w, h, SDL_GetCurrentVideoDriver());
-
-    bool running = true;
-    bool paused = false;
-    float hue = 0.58f;
-    double started = now_seconds();
-    double fps_mark = started;
-    int frames = 0;
-
-    while (running) {
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            switch (event.type) {
-            case SDL_QUIT:
-                running = false;
-                break;
-
-            case SDL_APP_WILLENTERBACKGROUND:
-                SDL_Log("background");
-                paused = true;
-                break;
-
-            case SDL_APP_DIDENTERFOREGROUND:
-                SDL_Log("foreground");
-                paused = false;
-                break;
-
-            case SDL_FINGERDOWN:
-            case SDL_FINGERMOTION:
-                hue = fmodf(event.tfinger.x + 0.0001f, 1.0f);
-                if (event.type == SDL_FINGERDOWN) {
-                    SDL_Log("touch %.2f,%.2f -> hue %.2f",
-                            event.tfinger.x, event.tfinger.y, hue);
-                }
-                break;
-
-            case SDL_MOUSEBUTTONDOWN:
-            case SDL_MOUSEMOTION:
-                if (w > 0) {
-                    hue = fmodf((float)event.motion.x / (float)w + 0.0001f, 1.0f);
-                }
-                break;
-
-            case SDL_WINDOWEVENT:
-                if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
-                    event.window.event == SDL_WINDOWEVENT_RESIZED) {
-                    SDL_GL_GetDrawableSize(window, &w, &h);
-                    SDL_Log("resized %dx%d", w, h);
-                }
-                break;
-
-            default:
-                break;
-            }
+    /* the player's folder, else the app's own external/internal folders */
+    if (!game_files_at(dir)) {
+        external = SDL_AndroidGetExternalStoragePath();
+        if (external) {
+            snprintf(game, sizeof(game), "%s/game", external);
+            if (game_files_at(game))
+                dir = game;
         }
-
-        if (paused) {
-            SDL_Delay(50);
-            continue;
-        }
-
-        draw(hue, now_seconds() - started, w, h);
-        SDL_GL_SwapWindow(window);
-
-        frames++;
-        double now = now_seconds();
-        if (now - fps_mark >= 2.0) {
-            SDL_Log("%.1f fps, %dx%d, hue %.2f",
-                    (double)frames / (now - fps_mark), w, h, hue);
-            frames = 0;
-            fps_mark = now;
+    }
+    if (!game_files_at(dir)) {
+        internal = SDL_AndroidGetInternalStoragePath();
+        if (internal) {
+            snprintf(game, sizeof(game), "%s/game", internal);
+            if (game_files_at(game))
+                dir = game;
         }
     }
 
-    SDL_GL_DeleteContext(context);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
-    SDL_Log("exit");
-    return 0;
+    internal = SDL_AndroidGetInternalStoragePath();
+    if (internal)
+        snprintf(user, sizeof(user), "%s/user", internal);
+    else
+        snprintf(user, sizeof(user), "/data/data/mu.alma.gtasa.port/files/user");
+    mkdir(user, 0770);
+
+    setenv("GTASA_DATA", dir, 1);
+    setenv("GTASA_USER_DIR", user, 1);
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "game data %s", dir);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "user files %s", user);
+
+    if (chdir(dir) != 0)
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "chdir %s failed", dir);
+
+    /* the game reads argc/argv for --data and friends; the folders are set above */
+    args[0] = (char *)"gta_sa";
+    args[1] = NULL;
+    result = gtasa_main(1, args);
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "gtasa_main returned %d", result);
+    return result;
 }

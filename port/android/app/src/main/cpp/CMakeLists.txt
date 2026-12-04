@@ -4,8 +4,9 @@ project(gtasa_android C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-get_filename_component(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../../.." ABSOLUTE)
+get_filename_component(REPO_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../../../../.. ABSOLUTE)
 set(SDL2_DIR "${REPO_ROOT}/port/android/third_party/SDL2")
 
 if(NOT EXISTS "${SDL2_DIR}/CMakeLists.txt")
@@ -13,8 +14,7 @@ if(NOT EXISTS "${SDL2_DIR}/CMakeLists.txt")
         "SDL2 not found at ${SDL2_DIR}. Run port/android/tools/fetch-sdl2.sh first.")
 endif()
 
-# Build SDL2 itself for Android; its Android backend (SDLActivity + JNI) is
-# what the engine's window/input/audio layer expects.
+# SDL2 itself, for Android: SDLActivity, JNI, GL ES context, input, audio.
 set(SDL_SHARED ON CACHE BOOL "" FORCE)
 set(SDL_STATIC OFF CACHE BOOL "" FORCE)
 set(SDL_TEST OFF CACHE BOOL "" FORCE)
@@ -22,16 +22,25 @@ set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory("${SDL2_DIR}" "${CMAKE_BINARY_DIR}/SDL2" EXCLUDE_FROM_ALL)
 
-# android.app.lib_name is "main": SDLActivity loads libSDL2.so then libmain.so
-# and calls SDL_main, which is what SDL_main.h renames main() to on Android.
-add_library(main SHARED main.c)
+# The game: src/, the Linux port's platform layer, RWMBR's GL ES 2 renderer.
+# It defines GTASA_CORE_OBJECTS (object libraries) in this scope.
+add_subdirectory("${REPO_ROOT}/port/android/game" "${CMAKE_BINARY_DIR}/game")
+
+# libmain.so: SDL_main + every game object. android.app.lib_name is "main".
+add_library(main SHARED main.c ${GTASA_CORE_OBJECTS})
+set_target_properties(main PROPERTIES LINKER_LANGUAGE CXX)
 
 target_compile_options(main PRIVATE -Wall -Wextra -O2)
 
+# c++_static and c++abi: the NDK's static C++ runtime, linked into libmain.so itself
+# so the APK needs no libc++_shared.so and the game's gnu++98 code finds its runtime.
 target_link_libraries(main
     SDL2::SDL2
+    c++_static
+    c++abi
     android
     log
     EGL
     GLESv2
-    m)
+    m
+    dl)

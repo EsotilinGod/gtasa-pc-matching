@@ -1685,7 +1685,7 @@ static void CrashHandler(int signal)
     _exit(128 + signal);
 }
 
-#if !defined(__APPLE__)  // Mach-O has no __executable_start: macOS keeps libSystem's handler
+#if !defined(__APPLE__) && !defined(__ANDROID__)  // Mach-O and Android have no __executable_start
 // a hardened toolchain's stack protector names the function whose frame was overrun, which glibc's doesn't
 extern "C" char __executable_start;
 extern "C" void __stack_chk_fail(void)
@@ -1699,7 +1699,12 @@ extern "C" void __stack_chk_fail(void)
 }
 #endif
 
+#if defined(__ANDROID__)
+// SDL2's Android activity calls SDL_main, which calls this (port/android/app/src/main/cpp/main.c)
+extern "C" int gtasa_main(int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
     bool8 firstRun = true;
     RwV2d pos;

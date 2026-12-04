@@ -1,0 +1,194 @@
+# The game itself, for Android: the Linux port's sources (src/, port/linux/platform,
+# port/linux/renderer) compiled for arm64 against the NDK's GL ES 2 and SDL2.
+#
+# It is the same code the Linux port builds, with the same switches (PLATFORM_LINUX,
+# GTA_PORT) and the same platform units replaced. What differs is the backend choice:
+# the null audio device, no user-track decoders, no movies, and the render queue's
+# GL ES 2 backend linked as the only one (RQ_SINGLE_BACKEND), so no symbol prefixing
+# step is needed. The launcher (app/src/main/cpp/main.c) calls gtasa_main().
+#
+# Expected to be added by the app's CMakeLists after SDL2::SDL2 exists.
+
+get_filename_component(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../.. ABSOLUTE)
+set(PORT_LINUX ${REPO_ROOT}/port/linux)
+
+if(NOT DEFINED GTASA_RW_INCLUDE)
+    set(GTASA_RW_INCLUDE
+        ${REPO_ROOT}/port/android/third_party/rw36/Graphics/rwsdk/include/d3d9)
+endif()
+if(NOT EXISTS ${GTASA_RW_INCLUDE}/rwcore.h)
+    message(FATAL_ERROR
+        "RenderWare 3.6 headers not found at ${GTASA_RW_INCLUDE}. "
+        "Run port/android/tools/fetch-rw36.sh first.")
+endif()
+
+include(${PORT_LINUX}/platform-units.cmake)
+
+# ---- sources -------------------------------------------------------------
+
+file(GLOB_RECURSE GAME_SOURCES CONFIGURE_DEPENDS
+     ${REPO_ROOT}/src/Game/*.cpp ${REPO_ROOT}/src/Game/*.c)
+file(GLOB_RECURSE RW_SOURCES CONFIGURE_DEPENDS
+     ${REPO_ROOT}/src/RenderWare/*.c)
+
+set(PLATFORM_UNITS_ABS)
+foreach(unit ${GTASA_PLATFORM_UNITS})
+    list(APPEND PLATFORM_UNITS_ABS ${REPO_ROOT}/${unit})
+endforeach()
+list(REMOVE_ITEM GAME_SOURCES ${PLATFORM_UNITS_ABS})
+list(REMOVE_ITEM RW_SOURCES ${PLATFORM_UNITS_ABS})
+
+# the game's third-party libraries, prepared by the Linux port's script
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(THIRDPARTY_OUT ${CMAKE_CURRENT_BINARY_DIR}/thirdparty)
+execute_process(COMMAND ${Python3_EXECUTABLE} ${PORT_LINUX}/tools/thirdparty.py ${THIRDPARTY_OUT}
+                RESULT_VARIABLE thirdparty_result)
+if(NOT thirdparty_result EQUAL 0)
+    message(FATAL_ERROR "tools/thirdparty.py failed (${thirdparty_result})")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             ${PORT_LINUX}/tools/thirdparty.py ${PORT_LINUX}/thirdparty/pngrwreal.h)
+
+file(GLOB JPEG_SOURCES ${THIRDPARTY_OUT}/jpeg-6b/j*.c)
+list(FILTER JPEG_SOURCES EXCLUDE REGEX "/(jmemansi|jmemdos|jmemmac|jmemname)\\.c$")
+file(GLOB ZLIB_SOURCES ${THIRDPARTY_OUT}/zlib-1.1.3/*.c)
+file(GLOB PNG_SOURCES ${THIRDPARTY_OUT}/libpng-1.0.12/png*.c)
+
+# ---- the port's compiler dialect -----------------------------------------
+
+add_library(gtasa_port_flags INTERFACE)
+target_compile_definitions(gtasa_port_flags INTERFACE
+    PLATFORM_LINUX GTA_PORT NONMATCHING NOASM GTA_FIXES)
+target_compile_options(gtasa_port_flags INTERFACE
+    -fno-strict-aliasing
+    -fsigned-char
+    -ffp-contract=off
+    "SHELL:-isystem ${PORT_LINUX}/include"
+    "SHELL:-include ${PORT_LINUX}/include/gtasa_linux_compat.h"
+    $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98 -fno-exceptions -fno-rtti>
+    $<$<COMPILE_LANGUAGE:C>:-std=gnu99>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wno-narrowing>
+    $<$<COMPILE_LANGUAGE:CXX>:-fdelayed-template-parsing -fno-strict-return>
+    -Wno-format-security)
+target_include_directories(gtasa_port_flags INTERFACE ${REPO_ROOT}/src)
+target_include_directories(gtasa_port_flags SYSTEM INTERFACE ${GTASA_RW_INCLUDE})
+# Vorbis's headers (the game's AEVorbisDecoder.cpp), with stubs/vorbis_null.c as the library:
+# Android has no libvorbisfile in the NDK, and audio is the null device for now.
+target_include_directories(gtasa_port_flags INTERFACE
+    ${REPO_ROOT}/thirdparty/libvorbis-1.3.7/include
+    ${REPO_ROOT}/thirdparty/libogg-1.3.6/include
+    ${REPO_ROOT}/port/android/include)
+
+function(gtasa_quote_folders)
+    foreach(source ${ARGN})
+        get_filename_component(folder ${source} DIRECTORY)
+        set_property(SOURCE ${source} APPEND PROPERTY COMPILE_OPTIONS "-iquote${folder}")
+    endforeach()
+endfunction()
+gtasa_quote_folders(${GAME_SOURCES} ${RW_SOURCES})
+
+# the game's C++ is char-unsigned (build.py's /J) and gets the precompiled header
+set(GAME_CXX_OPTIONS -funsigned-char -include ${REPO_ROOT}/src/Game/precompiled.h)
+foreach(source ${GAME_SOURCES})
+    if(source MATCHES "/src/Game/")
+        if(source MATCHES "\\.cpp$")
+            set_property(SOURCE ${source} APPEND PROPERTY COMPILE_OPTIONS ${GAME_CXX_OPTIONS})
+        else()
+            set_property(SOURCE ${source} APPEND PROPERTY COMPILE_OPTIONS -funsigned-char)
+        endif()
+    endif()
+endforeach()
+
+add_library(gtasa_game OBJECT ${GAME_SOURCES})
+target_link_libraries(gtasa_game PRIVATE gtasa_port_flags)
+
+add_library(gtasa_renderware OBJECT ${RW_SOURCES})
+target_link_libraries(gtasa_renderware PRIVATE gtasa_port_flags)
+
+# ---- third-party ---------------------------------------------------------
+
+set_source_files_properties(${JPEG_SOURCES} PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-funsigned-char")
+add_library(gtasa_thirdparty OBJECT ${JPEG_SOURCES} ${ZLIB_SOURCES} ${PNG_SOURCES})
+target_link_libraries(gtasa_thirdparty PRIVATE gtasa_port_flags)
+target_include_directories(gtasa_thirdparty PRIVATE ${THIRDPARTY_OUT}/zlib-1.1.3)
+target_compile_definitions(gtasa_thirdparty PRIVATE
+    PNG_USER_MEM_SUPPORTED PNG_NO_STDIO PNG_NO_PROGRESSIVE_READ PNG_NO_WRITE_tIME)
+target_compile_options(gtasa_thirdparty PRIVATE -w)
+target_compile_definitions(gtasa_game PRIVATE GTASA_PORT_IJG_JPEGLIB)
+target_include_directories(gtasa_game BEFORE PRIVATE ${THIRDPARTY_OUT}/jpeg-6b)
+
+# ---- the renderer: RWMBR's GL ES 2 backend, linked as the only one -------
+
+set(RENDERER_DIR ${PORT_LINUX}/renderer)
+set(RQ_DIR ${RENDERER_DIR}/RWMBR/SDK/rq)
+
+file(GLOB RENDERER_SOURCES
+     ${RENDERER_DIR}/RWMBR/SDK/driver/mbr/*.cpp
+     ${RQ_DIR}/*.cpp
+     ${RQ_DIR}/es2/*.cpp
+     ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/*.cpp
+     ${RENDERER_DIR}/RWMBR/SDK/world/pipe/p2/mbr/*.cpp
+     ${RENDERER_DIR}/RWMBR/SDK/src/pipe/p2/mbr/*.cpp
+     ${RENDERER_DIR}/RWMBR/SDK/plugin/skin2/mbr/*.cpp
+     ${RENDERER_DIR}/RWMBR/SDK/plugin/matfx/mbr/*.cpp
+     ${RENDERER_DIR}/glue/*.cpp)
+
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/rq)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/rq/rq_backends.h
+     "// written by port/android/game/CMakeLists.txt\n#define GTASA_RQ_BACKENDS RQ_BACKEND(\"gles2\", )\n")
+
+add_library(gtasa_renderer OBJECT ${RENDERER_SOURCES})
+target_link_libraries(gtasa_renderer PRIVATE gtasa_port_flags SDL2::SDL2)
+target_include_directories(gtasa_renderer PRIVATE
+    ${RENDERER_DIR} ${CMAKE_CURRENT_BINARY_DIR}/rq ${REPO_ROOT}/src/Game ${REPO_ROOT}/src/RenderWare)
+target_compile_definitions(gtasa_renderer PRIVATE
+    RQ_SINGLE_BACKEND "RQ_BACKEND_DESCRIPTION=\"GL ES 2 (rq/es2)\"" RQ_BACKEND_VULKAN_WINDOW=0)
+set_source_files_properties(${RENDERER_SOURCES} PROPERTIES COMPILE_OPTIONS "-std=gnu++11;-w")
+set_property(SOURCE ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/ImplShaderCache.cpp
+             APPEND PROPERTY COMPILE_OPTIONS ${GAME_CXX_OPTIONS})
+
+# ---- the platform layer --------------------------------------------------
+
+set(WINDOW_SOURCE ${PORT_LINUX}/platform/window_sdl2.cpp
+                  ${PORT_LINUX}/platform/select_dialog_sdl2.cpp)
+set(RENDER_SOURCE ${PORT_LINUX}/stubs/render_null.cpp
+                  ${PORT_LINUX}/renderer/pipes/CustomBuildingDNPipeline.cpp
+                  ${PORT_LINUX}/renderer/pipes/CustomBuildingPipeline.cpp
+                  ${PORT_LINUX}/renderer/pipes/CustomCarEnvMapPipeline.cpp)
+set(PLATFORM_GAME_SOURCES
+    ${PORT_LINUX}/platform/osw_linux.cpp
+    ${PORT_LINUX}/platform/cdstream_linux.cpp
+    ${PORT_LINUX}/platform/aliases.cpp
+    ${WINDOW_SOURCE}
+    ${RENDER_SOURCE}
+    ${PORT_LINUX}/stubs/audio_null.cpp
+    ${PORT_LINUX}/stubs/usertracks_null.cpp)
+set(PLATFORM_SOURCES
+    ${PORT_LINUX}/platform/win32.cpp
+    ${PORT_LINUX}/platform/crt.c
+    ${PORT_LINUX}/platform/paths.cpp
+    ${PORT_LINUX}/platform/settings.cpp
+    ${PORT_LINUX}/platform/dinput_port.cpp
+    ${PORT_LINUX}/platform/diagnostics.cpp
+    ${PORT_LINUX}/platform/hang_watchdog.cpp
+    ${REPO_ROOT}/port/android/platform/android_compat.c
+    ${PORT_LINUX}/stubs/movie_null.cpp
+    ${PORT_LINUX}/stubs/vorbis_null.c
+    ${PLATFORM_GAME_SOURCES})
+
+add_library(gtasa_platform OBJECT ${PLATFORM_SOURCES})
+target_link_libraries(gtasa_platform PRIVATE gtasa_port_flags SDL2::SDL2)
+target_include_directories(gtasa_platform PRIVATE ${REPO_ROOT}/src/Game ${REPO_ROOT}/src/RenderWare)
+foreach(source ${PLATFORM_GAME_SOURCES})
+    set_property(SOURCE ${source} APPEND PROPERTY COMPILE_OPTIONS ${GAME_CXX_OPTIONS})
+endforeach()
+set_property(SOURCE ${PORT_LINUX}/platform/diagnostics.cpp APPEND PROPERTY COMPILE_DEFINITIONS GTASA_PORT_SDL2)
+set_property(SOURCE ${PORT_LINUX}/stubs/render_null.cpp APPEND PROPERTY COMPILE_DEFINITIONS GTASA_PORT_GLES2)
+
+set(GTASA_CORE_OBJECTS
+    $<TARGET_OBJECTS:gtasa_game>
+    $<TARGET_OBJECTS:gtasa_renderware>
+    $<TARGET_OBJECTS:gtasa_thirdparty>
+    $<TARGET_OBJECTS:gtasa_renderer>
+    $<TARGET_OBJECTS:gtasa_platform>
+    PARENT_SCOPE)

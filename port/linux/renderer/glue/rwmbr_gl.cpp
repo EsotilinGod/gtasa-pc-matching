@@ -24,7 +24,10 @@
 #include "renderer_glue.h"
 
 // EGL's, which RQES2State asks for an extension's function: SDL's context gives it
-#if defined(_WIN32)
+#if defined(__ANDROID__)
+// Android links libEGL itself, and RQES2State.cpp includes <EGL/egl.h>: the real eglGetProcAddress is used, and
+// defining one here would interpose on libEGL's for everything else in the process.
+#elif defined(_WIN32)
 // the clang-built Windows exe's (#4688): EGL's calling convention there (EGLAPIENTRY), as RQES2State.cpp calls it
 extern "C" void *__stdcall eglGetProcAddress(const char *name) { return PortWindowGLGetProcAddress(name); }
 #else

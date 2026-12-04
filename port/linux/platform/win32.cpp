@@ -542,10 +542,16 @@ DWORD WINAPI SuspendThread(HANDLE object)
 // CUserTracksStuff::CancelScan calls it, and nothing calls that
 BOOL WINAPI TerminateThread(HANDLE object, DWORD)
 {
+#if defined(__ANDROID__)
+    // bionic has no pthread_cancel; nothing calls this
+    (void)object;
+    return FALSE;
+#else
     ThreadHandle *thread = static_cast<ThreadHandle *>(object);
     if (!thread || !thread->started)
         return FALSE;
     return pthread_cancel(thread->thread) == 0;
+#endif
 }
 
 // Thread priorities are the scheduler's on Linux; the game only ever asks for normal ones
@@ -664,8 +670,8 @@ static ssize_t TextRead(void *cookie, char *buffer, size_t size)
     return (ssize_t)out;
 }
 
-#if defined(__APPLE__)
-// macOS has BSD's funopen where glibc has fopencookie (docs/macos-port.md#platform-layer)
+#if defined(__APPLE__) || defined(__ANDROID__)
+// macOS and bionic have BSD's funopen where glibc has fopencookie (docs/macos-port.md#platform-layer)
 static int TextReadBSD(void *cookie, char *buffer, int size)
 {
     return (int)TextRead(cookie, buffer, (size_t)(size < 0 ? 0 : size));
@@ -706,7 +712,7 @@ FILE *gtasa_fopen(const char *name, const char *mode)
         return file;
     TextReader *reader = new TextReader;
     reader->file = file;
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__ANDROID__)
     FILE *text = funopen(reader, TextReadBSD, NULL, TextSeek, TextClose);
 #else
     cookie_io_functions_t functions = {TextRead, NULL, TextSeek, TextClose};
