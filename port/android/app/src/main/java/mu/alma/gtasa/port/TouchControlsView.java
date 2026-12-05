@@ -80,6 +80,7 @@ public class TouchControlsView extends View {
         boolean showInVehicle = true;
         boolean showOnFoot = true;
         boolean showInMenu = false;
+        boolean alwaysKey = false;  // a front-end key in play too (the pause button)
 
         float x, y, r;
         int pointerId = -1;
@@ -156,6 +157,8 @@ public class TouchControlsView extends View {
         // the pad's menu buttons, top right
         Control menu = add("MENU", PAD_START, -1, KeyEvent.KEYCODE_ESCAPE, 0.972f, 0.075f, 0.045f);
         menu.showInMenu = true;
+        menu.alwaysKey = true;
+        menu.menuLabel = "PAUSE";
         add("CAM", PAD_BACK, -1, 0, 0.900f, 0.075f, 0.042f);
 
         // pressing the left stick: duck on foot, horn in a vehicle
@@ -473,7 +476,9 @@ public class TouchControlsView extends View {
 
     private boolean press(Control c) {
         c.pressed = true;
-        if (frontend) {
+        if (c.alwaysKey) {
+            SDLActivity.onNativeKeyDown(c.menuKey);
+        } else if (frontend) {
             if (c.menuKey != 0)
                 SDLActivity.onNativeKeyDown(c.menuKey);
         } else if (c.triggerAxis != -1) {
@@ -487,7 +492,9 @@ public class TouchControlsView extends View {
     private void release(Control c) {
         if (!c.pressed)
             return;
-        if (frontend) {
+        if (c.alwaysKey) {
+            SDLActivity.onNativeKeyUp(c.menuKey);
+        } else if (frontend) {
             if (c.menuKey != 0)
                 SDLActivity.onNativeKeyUp(c.menuKey);
         } else if (c.triggerAxis != -1) {

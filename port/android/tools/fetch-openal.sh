@@ -62,6 +62,7 @@ cmake -S "$TMP/openal-soft-$VERSION" -B "$BUILD" \
     -DANDROID_ABI=arm64-v8a \
     -DANDROID_PLATFORM=android-24 \
     -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DLIBTYPE=STATIC \
     -DALSOFT_UTILS=OFF \
     -DALSOFT_EXAMPLES=OFF \
