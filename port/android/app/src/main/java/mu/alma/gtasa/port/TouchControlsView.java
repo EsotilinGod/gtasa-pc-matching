@@ -293,6 +293,7 @@ public class TouchControlsView extends View {
                 pointerUp(event, event.getActionIndex());
                 break;
             case MotionEvent.ACTION_CANCEL:
+            case MotionEvent.ACTION_OUTSIDE:
                 releaseAll();
                 break;
             default:
