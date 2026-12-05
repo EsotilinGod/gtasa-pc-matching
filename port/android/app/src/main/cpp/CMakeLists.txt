@@ -32,12 +32,13 @@ set_target_properties(main PROPERTIES LINKER_LANGUAGE CXX)
 
 target_compile_options(main PRIVATE -Wall -Wextra -O2)
 
-# c++_static and c++abi: the NDK's static C++ runtime, linked into libmain.so itself
-# so the APK needs no libc++_shared.so and the game's gnu++98 code finds its runtime.
+# c++_static and c++abi first: the NDK's static C++ runtime, linked into libmain.so itself
+# so the APK needs no libc++_shared.so, and the game does not borrow the copies SDL2 may
+# carry. SDL2::SDL2 after them.
 target_link_libraries(main
-    SDL2::SDL2
     c++_static
     c++abi
+    SDL2::SDL2
     android
     log
     EGL
