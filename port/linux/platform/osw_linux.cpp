@@ -545,9 +545,12 @@ bool PortSelectDevice()
         snprintf(saved, sizeof(saved), "%s", getenv("GTASA_RENDERER"));
     dialog.renderer = -1;
     dialog.numRenderers = sizeof(rendererOptions) / sizeof(rendererOptions[0]);
+    int linkedRenderers = 0;
     for (int i = 0; i < dialog.numRenderers; i++) {
         PortSelectionItem &item = dialog.renderers[i];
         item.enabled = PortRenderBackendLinked(rendererOptions[i].backend);
+        if (item.enabled)
+            linkedRenderers++;
         snprintf(item.label, sizeof(item.label), "%s%s", rendererOptions[i].label,
                  item.enabled ? "" : " (not in this build)");
         if (item.enabled && (dialog.renderer < 0 || strcmp(saved, rendererOptions[i].backend) == 0))
@@ -569,7 +572,7 @@ bool PortSelectDevice()
     // (gta_sa.set's) else 800x600, full screen on the desktop as every mode is. The menu's Display Setup still changes
     // them. Linux and Windows, with several renderers, keep the window
     const char *select = getenv("GTASA_PORT_SELECT");
-    bool skip = (select && strcmp(select, "skip") == 0) || dialog.numRenderers <= 1;
+    bool skip = (select && strcmp(select, "skip") == 0) || linkedRenderers <= 1;
     if (!skip) {
         // the window waits for the user, which the hang watchdog doesn't count
         PortHangWaitForUser(true);
@@ -577,8 +580,8 @@ bool PortSelectDevice()
         PortHangWaitForUser(false);
         if (!chosen)
             return false;
-    } else if (dialog.numRenderers <= 1 && getenv("GTASA_PORT_TRACE")) {
-        fprintf(stderr, "selection: one renderer, no window\n");
+    } else if (linkedRenderers <= 1 && getenv("GTASA_PORT_TRACE")) {
+        fprintf(stderr, "selection: one renderer linked, no window\n");
     }
 
     PortSettingsSetInt(SETTINGS_SECTION, "Display", dialog.display);
