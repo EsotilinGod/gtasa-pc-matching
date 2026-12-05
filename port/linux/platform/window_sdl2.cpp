@@ -286,6 +286,8 @@ void StartTestPads()
 // then runs in its console mode (its joypad control configuration, menus and all) with no physical controller
 // plugged in, and the right stick turns the camera as on a PlayStation.
 static SDL_Joystick *touchPad;
+static bool touchPadStickLogged;
+static bool touchPadButtonLogged;
 
 // SDL controller axis and button numbers, as SDL_GameControllerAxis and SDL_GameControllerButton have them
 extern "C" void PortVirtualPadAttach()
@@ -315,14 +317,24 @@ extern "C" void PortVirtualPadAttach()
 
 extern "C" void PortVirtualPadAxis(int axis, int value)
 {
-    if (touchPad && axis >= 0 && axis < SDL_CONTROLLER_AXIS_MAX)
+    if (touchPad && axis >= 0 && axis < SDL_CONTROLLER_AXIS_MAX) {
+        if (!touchPadStickLogged && value != 0) {
+            touchPadStickLogged = true;
+            fprintf(stderr, "touch pad: first stick movement (axis %d = %d)\n", axis, value);
+        }
         SDL_JoystickSetVirtualAxis(touchPad, axis, (Sint16)value);
+    }
 }
 
 extern "C" void PortVirtualPadButton(int button, int down)
 {
-    if (touchPad && button >= 0 && button < SDL_CONTROLLER_BUTTON_MAX)
+    if (touchPad && button >= 0 && button < SDL_CONTROLLER_BUTTON_MAX) {
+        if (!touchPadButtonLogged && down) {
+            touchPadButtonLogged = true;
+            fprintf(stderr, "touch pad: first button press (button %d)\n", button);
+        }
         SDL_JoystickSetVirtualButton(touchPad, button, down ? 1 : 0);
+    }
 }
 
 extern "C" void PortVirtualPadHat(int value)

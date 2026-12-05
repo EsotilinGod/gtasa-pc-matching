@@ -167,6 +167,7 @@ public:
     void StartRadio(Int8 Station, Int8 BassSetting, float BassFactor, Bool8 bSkipTrack);
     void StartRadio(tVehicleAudioSettings *pSettings);
     void StopRadio(tVehicleAudioSettings *pSettings, Bool8 bForceStop);
+    void ForceStop();  // the port's timeout in CAudioEngine's waits: report off at once
     void RetuneRadio(Int8 Station);
     void SetRadioAutoRetuneOnOff(Bool8 On);
     void SetBassEnhanceOnOff(Bool8 On);

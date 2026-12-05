@@ -77,9 +77,10 @@ target_compile_options(gtasa_port_flags INTERFACE
     -Wno-format-security)
 target_include_directories(gtasa_port_flags INTERFACE ${REPO_ROOT}/src)
 target_include_directories(gtasa_port_flags SYSTEM INTERFACE ${GTASA_RW_INCLUDE})
-# Vorbis's headers (the game's AEVorbisDecoder.cpp), with stubs/vorbis_null.c as the library:
-# Android has no libvorbisfile in the NDK, so Vorbis radio streams are silent while
-# everything else (streams, SFX) plays through OpenAL.
+# Vorbis's headers (the game's AEVorbisDecoder.cpp). The decoder itself is the
+# vendored libogg/libvorbis, built by app/src/main/cpp/CMakeLists.txt: with the
+# real library the radio and the cutscene streams open, so the game does not
+# wait forever for the intro's cutscene track.
 target_include_directories(gtasa_port_flags INTERFACE
     ${REPO_ROOT}/thirdparty/libvorbis-1.3.7/include
     ${REPO_ROOT}/thirdparty/libogg-1.3.6/include
@@ -180,7 +181,6 @@ set(PLATFORM_SOURCES
     ${PORT_LINUX}/audio/dsound_openal.cpp
     ${REPO_ROOT}/port/android/platform/android_compat.c
     ${PORT_LINUX}/stubs/movie_null.cpp
-    ${PORT_LINUX}/stubs/vorbis_null.c
     ${PLATFORM_GAME_SOURCES})
 
 add_library(gtasa_platform OBJECT ${PLATFORM_SOURCES})

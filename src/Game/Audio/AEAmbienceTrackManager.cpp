@@ -126,6 +126,11 @@ void CAEAmbienceTrackManager::StopAmbienceTrack()
     m_bStartAmbienceAtBeginning = false;
 }
 
+void CAEAmbienceTrackManager::ForceStop()
+{
+    m_nAmbienceStatus = AMBIENCE_STOPPED;
+}
+
 Bool8 CAEAmbienceTrackManager::IsAmbienceTrackActive()
 {
     if (m_nAmbienceStatus == AMBIENCE_STOPPED)

@@ -50,6 +50,7 @@ public:
     void PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitForPreload);
     void PlayPreloadedCutsceneTrack();
     void StopCutsceneTrack();
+    void ForceStop();  // the port's timeout in CAudioEngine's waits: report stopped at once
     Bool8 IsCutsceneTrackActive();
     Int8 GetCutsceneTrackStatus();
     void PreloadBeatTrack(Int16 TrackID, Bool8 bWaitForPreload);

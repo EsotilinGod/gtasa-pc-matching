@@ -1,8 +1,10 @@
 #include "AECutsceneTrackManager.h"
 #include "AEAudioHardware.h"
+#include "AEAudioUtility.h"
 #include "AEStreamingChannel.h"
 #include "AudioTracks.h"
 #include "../Core/Timer.h"
+#include <stdio.h>
 // for MIN_HORIZONTAL_ACCEL and handling.cfg's units, which the original's file works out at startup (84c430-84c4d0,
 // ahead of its own initialiser): in every section the original has their initialisers, .rdata (85f0b0), .CRT$XCU
 // entries (8a46a0) and .bss (b612c0) between AECollisionAudioEntity.cpp's and this file's own, where LINK puts this
@@ -52,6 +54,11 @@ void CAECutsceneTrackManager::StopCutsceneTrack()
 
     m_bStartCutscenePlayback = false;
     m_bManuallyPauseTrack = false;
+}
+
+void CAECutsceneTrackManager::ForceStop()
+{
+    m_nCutsceneStatus = CUTSCENE_STOPPED;
 }
 
 Bool8 CAECutsceneTrackManager::IsCutsceneTrackActive()
@@ -182,10 +189,20 @@ void CAECutsceneTrackManager::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitFor
     // PC doesn't call SetPostLoadingTimer, StopTrack, Service or OS_ThreadSleep here, where Android does
     if (bWaitForPreload)
     {
+        // the port's guard: a track that cannot open never becomes ready, and this wait is the one that froze the
+        // game at the intro cutscene. After a few seconds the cutscene starts without its track
+        unsigned long long started = (unsigned long long)CAEAudioUtility::GetCurrentTimeInMilliseconds();
         while (m_nCutsceneStatus != CUTSCENE_READY_TO_PLAY)
         {
             Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            if ((unsigned long long)CAEAudioUtility::GetCurrentTimeInMilliseconds() - started > 5000)
+            {
+                fprintf(stderr, "gta_sa: audio: cutscene track %d did not become ready, starting without it\n",
+                        (int)TrackID);
+                ForceStop();
+                break;
+            }
         }
     }
 }

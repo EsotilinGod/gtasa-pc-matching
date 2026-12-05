@@ -1067,6 +1067,15 @@ public:
     bool Open(bool withEax)
     {
         traceAudio = getenv("GTASA_PORT_TRACE") != NULL;
+        /* The launcher's Sound switch (off = silent): OpenAL Soft's Null backend
+         * always exists, mixes normally and writes no samples, so the game's audio
+         * engine still runs and its stream waits still complete. */
+        const char *audio = getenv("GTASA_PORT_AUDIO");
+        bool silent = audio && (!strcmp(audio, "off") || !strcmp(audio, "0"));
+        if (silent) {
+            setenv("ALSOFT_DRIVERS", "null", 1);
+            fprintf(stderr, "gta_sa: audio off, using OpenAL's null backend\n");
+        }
         clock_gettime(CLOCK_MONOTONIC, &deviceOpened);
         device = alcOpenDevice(NULL);
         if (!device) {

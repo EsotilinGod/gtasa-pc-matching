@@ -27,6 +27,28 @@ set_target_properties(openal PROPERTIES
     IMPORTED_LOCATION "${OPENAL_DIR}/lib/libopenal.a"
     INTERFACE_INCLUDE_DIRECTORIES "${OPENAL_DIR}/include")
 
+# Ogg Vorbis, built from the vendored sources: the game's radio and cutscene
+# streams (Audio/AEVorbisDecoder.cpp) are Ogg files, and the Android NDK has no
+# libvorbisfile. Without a real decoder every stream fails to open, which makes
+# the game wait forever for the intro's cutscene track (a freeze at the airport)
+# and leaves the radio silent.
+set(VORBIS_DIR "${REPO_ROOT}/thirdparty/libvorbis-1.3.7")
+set(OGG_DIR "${REPO_ROOT}/thirdparty/libogg-1.3.6")
+file(GLOB VORBIS_SOURCES "${VORBIS_DIR}/lib/*.c")
+list(FILTER VORBIS_SOURCES EXCLUDE REGEX "/vorbisenc\\.c$")
+add_library(gtasa_vorbis STATIC
+    ${VORBIS_SOURCES}
+    "${OGG_DIR}/src/bitwise.c"
+    "${OGG_DIR}/src/framing.c")
+target_include_directories(gtasa_vorbis PUBLIC
+    "${VORBIS_DIR}/include"
+    "${OGG_DIR}/include")
+target_include_directories(gtasa_vorbis PRIVATE
+    "${VORBIS_DIR}/lib"
+    "${OGG_DIR}/src"
+    "${REPO_ROOT}/port/android/include")
+target_compile_options(gtasa_vorbis PRIVATE -w -O2)
+
 # SDL2 itself, for Android: SDLActivity, JNI, GL ES context, input, audio.
 set(SDL_SHARED ON CACHE BOOL "" FORCE)
 set(SDL_STATIC OFF CACHE BOOL "" FORCE)
@@ -53,6 +75,7 @@ target_link_libraries(main
     c++abi
     SDL2::SDL2
     openal
+    gtasa_vorbis
     OpenSLES
     android
     log

@@ -36,6 +36,23 @@
 #include "../Core/player.h"
 
 #include "AEUserRadioTrackManager.h"
+#include "AEAudioUtility.h"
+
+// The port's guard for the audio engine's waits. They spin until the stream thread reports a new state, and a stream
+// that cannot open (a damaged or missing Ogg, or the stub decoder a build may use) leaves them waiting forever: with
+// real audio that froze the game at the intro cutscene, just before the airport. After this long the wait gives up,
+// logs it, and the game goes on without that track.
+static const unsigned AUDIO_WAIT_LIMIT_MS = 5000;
+
+static bool AudioWaitOver(unsigned startMs)
+{
+    return CAEAudioUtility::GetCurrentTimeInMilliseconds() - startMs > AUDIO_WAIT_LIMIT_MS;
+}
+
+static void ReportAudioWait(const char *what)
+{
+    fprintf(stderr, "gta_sa: audio: %s did not finish in %u ms, continuing\n", what, AUDIO_WAIT_LIMIT_MS);
+}
 
 CAudioEngine AudioEngine;
 
@@ -109,6 +126,8 @@ Bool8 CAudioEngine::IsLoadingTuneActive()
 
 void CAudioEngine::InitialisePostLoading()
 {
+    unsigned started = CAEAudioUtility::GetCurrentTimeInMilliseconds();
+
     m_FrontendAudioEntity.AddAudioEvent(AUDIO_EVENT_FRONTEND_LOADING_TUNE_STOP, 0.0f, 1.0f);
     AudioEngine.Service();
 
@@ -131,6 +150,11 @@ void CAudioEngine::InitialisePostLoading()
              AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_APACHE_D, SND_BANK_SLOT_COP_HELI)))
     {
         AEAudioHardware.Service();
+        if (AudioWaitOver(started))
+        {
+            ReportAudioWait("sound banks loading");
+            break;
+        }
     }
 }
 
@@ -142,10 +166,17 @@ void CAudioEngine::Reset()
     {
         AERadioTrackManager.StopRadio(NULL, true);
 
+        unsigned started = CAEAudioUtility::GetCurrentTimeInMilliseconds();
         while (IsRadioOn())
         {
             AERadioTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            if (AudioWaitOver(started))
+            {
+                ReportAudioWait("stopping the radio");
+                AERadioTrackManager.ForceStop();
+                break;
+            }
         }
     }
     else if (IsAmbienceTrackActive())
@@ -157,10 +188,17 @@ void CAudioEngine::Reset()
     {
         AECutsceneTrackManager.StopCutsceneTrack();
 
+        unsigned started = CAEAudioUtility::GetCurrentTimeInMilliseconds();
         while (AECutsceneTrackManager.IsCutsceneTrackActive())
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            if (AudioWaitOver(started))
+            {
+                ReportAudioWait("stopping the cutscene track");
+                AECutsceneTrackManager.ForceStop();
+                break;
+            }
         }
     }
 
@@ -455,10 +493,17 @@ void CAudioEngine::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitForPreload)
         AERadioTrackManager.StopRadio(CAEVehicleAudioEntity::StaticGetPlayerVehicleAudioSettingsForRadio(), true);
         ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_RADIO_RETUNE_STOP, 0.0f, 1.0f);
 
+        unsigned started = CAEAudioUtility::GetCurrentTimeInMilliseconds();
         while (IsRadioOn())
         {
             AERadioTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            if (AudioWaitOver(started))
+            {
+                ReportAudioWait("stopping the radio before a cutscene");
+                AERadioTrackManager.ForceStop();
+                break;
+            }
         }
     }
     else if (IsAmbienceTrackActive())
@@ -470,10 +515,17 @@ void CAudioEngine::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitForPreload)
         if (AECutsceneTrackManager.IsCutsceneTrackActive())
             AECutsceneTrackManager.StopCutsceneTrack();
 
+        unsigned started = CAEAudioUtility::GetCurrentTimeInMilliseconds();
         while (AECutsceneTrackManager.IsCutsceneTrackActive())
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            if (AudioWaitOver(started))
+            {
+                ReportAudioWait("stopping the previous cutscene track");
+                AECutsceneTrackManager.ForceStop();
+                break;
+            }
         }
     }
 
@@ -491,10 +543,17 @@ void CAudioEngine::StopCutsceneTrack(Bool8 bWaitForFinish)
 
     if (bWaitForFinish)
     {
+        unsigned started = CAEAudioUtility::GetCurrentTimeInMilliseconds();
         while (AECutsceneTrackManager.IsCutsceneTrackActive())
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            if (AudioWaitOver(started))
+            {
+                ReportAudioWait("stopping the cutscene track");
+                AECutsceneTrackManager.ForceStop();
+                break;
+            }
         }
 
         if (m_nActiveRadioStationBeforeCutscene >= 0)
@@ -537,10 +596,17 @@ void CAudioEngine::PreloadBeatTrack(Int16 BeatTrack)
         AERadioTrackManager.StopRadio(CAEVehicleAudioEntity::StaticGetPlayerVehicleAudioSettingsForRadio(), true);
         ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_RADIO_RETUNE_STOP, 0.0f, 1.0f);
 
+        unsigned started = CAEAudioUtility::GetCurrentTimeInMilliseconds();
         while (IsRadioOn())
         {
             AERadioTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            if (AudioWaitOver(started))
+            {
+                ReportAudioWait("stopping the radio before a cutscene");
+                AERadioTrackManager.ForceStop();
+                break;
+            }
         }
     }
     else if (IsAmbienceTrackActive())
@@ -552,10 +618,17 @@ void CAudioEngine::PreloadBeatTrack(Int16 BeatTrack)
         if (AECutsceneTrackManager.IsCutsceneTrackActive())
             AECutsceneTrackManager.StopCutsceneTrack();
 
+        unsigned started = CAEAudioUtility::GetCurrentTimeInMilliseconds();
         while (AECutsceneTrackManager.IsCutsceneTrackActive())
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            if (AudioWaitOver(started))
+            {
+                ReportAudioWait("stopping the previous cutscene track");
+                AECutsceneTrackManager.ForceStop();
+                break;
+            }
         }
     }
 
@@ -608,10 +681,17 @@ void CAudioEngine::StopAmbienceTrack(Bool8 bWaitForFinish)
 
     if (bWaitForFinish)
     {
+        unsigned started = CAEAudioUtility::GetCurrentTimeInMilliseconds();
         while (IsAmbienceTrackActive())
         {
             AEAmbienceTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            if (AudioWaitOver(started))
+            {
+                ReportAudioWait("stopping the ambience track");
+                AEAmbienceTrackManager.ForceStop();
+                break;
+            }
         }
     }
 }

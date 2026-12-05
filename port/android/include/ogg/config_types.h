@@ -1,10 +1,6 @@
-/*
- * libogg's configure-generated config_types.h, for Android.
- *
- * The checked-in libogg tree (thirdparty/libogg-1.3.6) carries only the
- * sources, not the header autotools writes. bionic's <stdint.h> has every
- * type libogg's os_types.h asks for.
- */
+/* The types libogg's configure would write (upstream's include/ogg/config_types.h.in),
+   for Android: the vendored sources have no configure step, and os_types.h includes this
+   file on every platform but Windows and macOS. */
 #ifndef __CONFIG_TYPES_H__
 #define __CONFIG_TYPES_H__
 

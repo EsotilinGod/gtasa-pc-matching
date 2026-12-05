@@ -18,6 +18,7 @@
 #include "../Core/Timer.h"
 #include "../Core/player.h"
 #include "../FrontEnd/Frontend.h"
+#include <stdio.h>
 #include "../FrontEnd/hud_colour.h"
 #include "../Maths/Maths.h"
 #include "../Renderer/font.h"
@@ -331,10 +332,17 @@ void CAERadioTrackManager::Service(int TrackPlayTime)
             CPad::GetPad(0)->UserTrackSkipButtonJustPressed())
         {
             StopRadio(NULL, true);
+            unsigned long long stopStarted = (unsigned long long)CAEAudioUtility::GetCurrentTimeInMilliseconds();
             while (IsRadioOn())
             {
                 Service(AEAudioHardware.GetTrackPlayTime());
                 AEAudioHardware.Service();
+                if ((unsigned long long)CAEAudioUtility::GetCurrentTimeInMilliseconds() - stopStarted > 5000)
+                {
+                    fprintf(stderr, "gta_sa: audio: radio did not stop, continuing\n");
+                    m_nRadioStatus = RADIO_STOPPED;
+                    break;
+                }
             }
             StartRadio(m_ActiveSettings.StationID, m_ActiveSettings.BassSetting, m_ActiveSettings.BassFactor, true);
         }
@@ -469,6 +477,11 @@ void CAERadioTrackManager::Reset()
     m_nStatsStartedBadlands = 0;
     m_nStatsStartedCat2 = 0;
     m_nStatsStartedCrash1 = 0;
+}
+
+void CAERadioTrackManager::ForceStop()
+{
+    m_nRadioStatus = RADIO_STOPPED;
 }
 
 void CAERadioTrackManager::ResetStatistics()

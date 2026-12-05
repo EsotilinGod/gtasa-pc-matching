@@ -130,6 +130,9 @@ public class TouchControlsView extends View {
     private boolean inVehicle;
     private boolean frontend;
 
+    /** Drawn on the overlay so a screenshot tells this build from an older one. */
+    private static final String BUILD_TAG = "CONSOLE PAD 0.8";
+
     public TouchControlsView(Context context, float scale, float opacity, float lookSensitivity) {
         super(context);
         this.scale = scale;
@@ -245,16 +248,17 @@ public class TouchControlsView extends View {
         for (Control c : controls) {
             if (!c.visible(inVehicle, frontend))
                 continue;
-            int fillAlpha = (int) (a * (c.pressed ? 0.62f : 0.34f));
+            int accent = accentColor(c);
+            int ar = Color.red(accent), ag = Color.green(accent), ab = Color.blue(accent);
+            int fillAlpha = (int) (a * (c.pressed ? 0.70f : 0.30f));
             fill.setStyle(Paint.Style.FILL);
-            fill.setColor(c.pressed ? Color.argb(fillAlpha, 108, 204, 120)
-                                    : Color.argb(fillAlpha, 18, 22, 26));
+            fill.setColor(Color.argb(fillAlpha, ar, ag, ab));
             canvas.drawCircle(c.x, c.y, c.r, fill);
 
             border.setStyle(Paint.Style.STROKE);
             border.setStrokeWidth(Math.max(2f, c.r * 0.075f));
-            border.setColor(c.pressed ? Color.argb(a, 150, 230, 160)
-                                      : Color.argb((int) (a * 0.85f), 232, 236, 238));
+            border.setColor(c.pressed ? Color.argb(a, ar, ag, ab)
+                                      : Color.argb((int) (a * 0.90f), ar, ag, ab));
             canvas.drawCircle(c.x, c.y, c.r, border);
 
             String label;
@@ -271,6 +275,35 @@ public class TouchControlsView extends View {
             labelPaint.setColor(Color.argb(a, 245, 247, 248));
             Paint.FontMetrics f = labelPaint.getFontMetrics();
             canvas.drawText(label, c.x, c.y - (f.ascent + f.descent) * 0.5f, labelPaint);
+        }
+
+        // a small build tag, so a screenshot shows which controls are running
+        labelPaint.setTextAlign(Paint.Align.LEFT);
+        labelPaint.setTextSize(Math.max(18f, getWidth() * 0.024f));
+        labelPaint.setColor(Color.argb((int) (a * 0.62f), 156, 204, 101));
+        canvas.drawText(BUILD_TAG, getWidth() * 0.022f, getHeight() * 0.032f, labelPaint);
+        labelPaint.setTextAlign(Paint.Align.CENTER);
+    }
+
+    /** The PlayStation pad's colours: Cross blue, Circle red, Square pink, Triangle green. */
+    private int accentColor(Control c) {
+        switch (c.padButton) {
+            case PAD_A:
+                return 0xFF4D8FE0;
+            case PAD_B:
+                return 0xFFE05A4D;
+            case PAD_X:
+                return 0xFFE05A9E;
+            case PAD_Y:
+                return 0xFF58B85C;
+            case PAD_RIGHT_SHOULDER:
+                return 0xFFE0A94D;
+            case PAD_START:
+                return 0xFFE8ECEE;
+            case PAD_BACK:
+                return 0xFFA9B4BB;
+            default:
+                return 0xFF8FA0AC;
         }
     }
 

@@ -22,9 +22,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define LOG_TAG "gtasa-android"
+
+/* Bumped with build.gradle's versionName: the launcher shows the same string, so a
+ * report can tell a new build from an old one at a glance. */
+#ifndef PORT_VERSION
+#define PORT_VERSION "0.8-build8"
+#endif
 
 /* The folder the player copies the PC game into (GateActivity checks it too). */
 #define GAME_DIR "/storage/emulated/0/GTA-SA"
@@ -53,7 +60,32 @@ JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadButton
     PortVirtualPadButton((int)button, down ? 1 : 0);
 }
 
-/* ---- the game's stdout/stderr into logcat --------------------------------- */
+/* ---- the game's stdout/stderr into logcat and a file --------------------- */
+
+/* The same output, in the player's game folder: the launcher's Copy log action
+ * reads it, so a freeze or a silent game can be diagnosed without adb. */
+static FILE *port_log;
+
+static void port_log_open(const char *dir)
+{
+    char path[1024];
+    time_t now;
+    struct tm when;
+    char stamp[64];
+
+    if (port_log)
+        return;
+    snprintf(path, sizeof(path), "%s/port.log", dir);
+    port_log = fopen(path, "a");
+    if (!port_log)
+        return;  /* no storage access, or a folder that is not there: logcat only */
+    now = time(NULL);
+    localtime_r(&now, &when);
+    strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &when);
+    fprintf(port_log, "\n==== GTA SA Port %s, %s ====\n", PORT_VERSION, stamp);
+    fprintf(port_log, "game folder: %s\n", dir);
+    fflush(port_log);
+}
 
 static void *logcat_reader(void *arg)
 {
@@ -66,6 +98,10 @@ static void *logcat_reader(void *arg)
             break;
         buffer[n] = 0;
         __android_log_write(ANDROID_LOG_INFO, LOG_TAG, buffer);
+        if (port_log) {
+            fwrite(buffer, 1, (size_t)n, port_log);
+            fflush(port_log);
+        }
     }
     return NULL;
 }
@@ -113,6 +149,7 @@ static void read_launcher_conf(const char *internal, char *game_dir, size_t game
     unsetenv("GTASA_PORT_VIDEOMODE");
     unsetenv("GTASA_PORT_WINDOWED");
     unsetenv("GTASA_RENDERER");
+    unsetenv("GTASA_PORT_AUDIO");
 
     snprintf(path, sizeof(path), "%s/launcher.conf", internal);
     file = fopen(path, "r");
@@ -145,6 +182,8 @@ static void read_launcher_conf(const char *internal, char *game_dir, size_t game
             setenv("GTASA_PORT_WINDOWED", "1", 1);
         else if (!strcmp(key, "renderer") && *value)
             setenv("GTASA_RENDERER", value, 1);
+        else if (!strcmp(key, "audio") && !strcmp(value, "off"))
+            setenv("GTASA_PORT_AUDIO", "off", 1);
     }
     fclose(file);
 }
@@ -162,7 +201,9 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
 
+    port_log_open(GAME_DIR);
     logcat_start();
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "GTA SA Port %s", PORT_VERSION);
 
     /* the launcher's settings, then the folders the game expects */
     internal = SDL_AndroidGetInternalStoragePath();
@@ -176,6 +217,7 @@ int main(int argc, char **argv)
     mkdir(user, 0770);
 
     dir = game[0] ? game : GAME_DIR;
+    port_log_open(dir);  /* when the player keeps the game somewhere else */
 
     /* the player's folder, else the app's own external/internal folders (kept apart from
      * the launcher's path, which a fallback must not overwrite) */
@@ -210,6 +252,8 @@ int main(int argc, char **argv)
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "video mode %s%s",
                         getenv("GTASA_PORT_VIDEOMODE") ? getenv("GTASA_PORT_VIDEOMODE") : "native",
                         getenv("GTASA_PORT_WINDOWED") ? " (windowed)" : " (fullscreen)");
+    fprintf(stderr, "GTA SA Port %s, audio %s\n", PORT_VERSION,
+            getenv("GTASA_PORT_AUDIO") ? getenv("GTASA_PORT_AUDIO") : "on");
 
     if (chdir(dir) != 0)
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "chdir %s failed", dir);

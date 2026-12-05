@@ -3,8 +3,12 @@ package mu.alma.gtasa.port;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -31,7 +35,9 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -59,6 +65,7 @@ public class GateActivity extends Activity {
     private Spinner rendererSpinner;
     private Switch fullscreenSwitch;
     private Switch controlsSwitch;
+    private Switch soundSwitch;
     private SliderRow scaleRow, opacityRow, lookRow;
 
     private final List<int[]> resolutions = new ArrayList<int[]>();
@@ -120,6 +127,10 @@ public class GateActivity extends Activity {
         TextView title = text("GTA SA Port", 27, 0xFFF3F5F6, true);
         root.addView(title);
 
+        TextView buildLabel = text("Build " + installedVersion(), 13, 0xFF9CCC65, true);
+        buildLabel.setPadding(0, dp(2), 0, 0);
+        root.addView(buildLabel);
+
         TextView subtitle = text(
                 "The PC San Andreas engine on Android. The APK ships no game files: "
                         + "it runs your own copy of GTA San Andreas v1.0.", 13, 0xFF9AA4AA, false);
@@ -162,6 +173,16 @@ public class GateActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(accessButtons);
 
+        Button logButton = new Button(this);
+        logButton.setText("Copy log (port.log)");
+        logButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copyLog();
+            }
+        });
+        root.addView(logButton, matchWrap());
+
         // game folder
         addSection(root, "GAME FILES");
         dirField = new EditText(this);
@@ -201,6 +222,18 @@ public class GateActivity extends Activity {
                 12, 0xFF7D878D, false);
         rendererNote.setPadding(0, dp(2), 0, dp(4));
         root.addView(rendererNote);
+
+        // audio: a switch for a device whose OpenSL output misbehaves
+        addSection(root, "AUDIO");
+        soundSwitch = new Switch(this);
+        soundSwitch.setChecked(prefs.getBoolean(LauncherSettings.KEY_AUDIO, true));
+        addRow(root, "Sound", soundSwitch, false);
+        TextView audioNote = text(
+                "Turn Sound off if the game freezes while a cutscene or the radio loads: "
+                        + "the audio engine then runs silently instead of waiting on the output.",
+                12, 0xFF7D878D, false);
+        audioNote.setPadding(0, dp(2), 0, dp(4));
+        root.addView(audioNote);
 
         // touch controls
         addSection(root, "TOUCH CONTROLS");
@@ -431,6 +464,7 @@ public class GateActivity extends Activity {
         out.append('\n').append(mods > 0
                 ? "Mods: " + mods + " file" + (mods == 1 ? "" : "s") + " in modloader/"
                 : "Mods: none (put PC mods in modloader/)");
+        out.append('\n').append("Build: ").append(installedVersion());
         status.setText(out.toString());
         status.setTextColor(files && access ? 0xFF9BE59B : 0xFFFFC777);
     }
@@ -480,6 +514,7 @@ public class GateActivity extends Activity {
                 .putBoolean(LauncherSettings.KEY_FULLSCREEN, fullscreenSwitch.isChecked())
                 .putString(LauncherSettings.KEY_RENDERER, LauncherSettings.RENDERER)
                 .putBoolean(LauncherSettings.KEY_CONTROLS, controlsSwitch.isChecked())
+                .putBoolean(LauncherSettings.KEY_AUDIO, soundSwitch.isChecked())
                 .putInt(LauncherSettings.KEY_CONTROL_SCALE, scaleRow.get())
                 .putInt(LauncherSettings.KEY_CONTROL_OPACITY, opacityRow.get())
                 .putInt(LauncherSettings.KEY_LOOK_SENSITIVITY, lookRow.get())
@@ -501,6 +536,7 @@ public class GateActivity extends Activity {
         out.append("resolution=").append(size[0]).append('x').append(size[1]).append('\n');
         out.append("fullscreen=").append(fullscreenSwitch.isChecked() ? 1 : 0).append('\n');
         out.append("renderer=").append(LauncherSettings.RENDERER).append('\n');
+        out.append("audio=").append(soundSwitch.isChecked() ? "on" : "off").append('\n');
         try {
             FileWriter writer = new FileWriter(new File(getFilesDir(), "launcher.conf"));
             writer.write(out.toString());
@@ -511,6 +547,51 @@ public class GateActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             return false;
         }
+    }
+
+    // ---- the installed build and the log ----------------------------------
+
+    private String installedVersion() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info.versionName + " (" + info.versionCode + ")";
+        } catch (Exception e) {
+            return "unknown";
+        }
+    }
+
+    /** The log the native entry point writes: in the game folder, or the default one. */
+    private File logFile() {
+        File inGame = new File(currentDir(), "port.log");
+        File fallback = new File(LauncherSettings.DEFAULT_DIR, "port.log");
+        if (inGame.isFile() && (!fallback.isFile() || inGame.length() >= fallback.length()))
+            return inGame;
+        return fallback.isFile() ? fallback : inGame;
+    }
+
+    private void copyLog() {
+        File file = logFile();
+        if (!file.isFile() || file.length() == 0) {
+            Toast.makeText(this, "No log yet. Start the game once, then copy it.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        StringBuilder out = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            char[] buffer = new char[8192];
+            int n;
+            while ((n = reader.read(buffer)) > 0)
+                out.append(buffer, 0, n);
+        } catch (IOException e) {
+            Toast.makeText(this, "Could not read " + file + ": " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        // the end is what matters, and the clipboard has a size limit
+        if (out.length() > 200000)
+            out.delete(0, out.length() - 200000);
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        clipboard.setPrimaryClip(ClipData.newPlainText("GTA SA Port log", out.toString()));
+        Toast.makeText(this, "Log copied (" + out.length() + " chars) from " + file.getAbsolutePath(),
+                Toast.LENGTH_LONG).show();
     }
 
     // ---- storage access --------------------------------------------------
