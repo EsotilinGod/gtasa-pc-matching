@@ -1031,6 +1031,16 @@ bool PortWindowPollEvent(PortEvent *event)
 
 void PortWindowWarpMouse(int x, int y)
 {
+#if defined(__ANDROID__)
+    // Android has no cursor to move, and SDL has no driver-side warp there: SDL_WarpMouseInWindow would come back as
+    // an absolute motion event. The game warps the mouse to the middle of the screen every frame (Main.cpp's Idle),
+    // so each warp would add the distance from there as a mouse delta, and the camera would get the look movement
+    // again negated on the next frame (the follow camera shaking instead of turning). The touch pad sends relative
+    // motion already, and the game only reads it through SDL_GetRelativeMouseState, so leave the position alone.
+    (void)x;
+    (void)y;
+    return;
+#else
     if (!window)
         return;
     int left, top, width, height;
@@ -1039,6 +1049,7 @@ void PortWindowWarpMouse(int x, int y)
         y = top + (int)((long long)y * height / gameHeight);
     }
     SDL_WarpMouseInWindow(window, x, y);
+#endif
 }
 
 void PortWindowShowCursor(bool show) { SDL_ShowCursor(show ? SDL_ENABLE : SDL_DISABLE); }

@@ -41,6 +41,22 @@ public class GameActivity extends SDLActivity {
         super.onPause();
     }
 
+    /**
+     * The game reports where the player is (on foot, driving, in a menu) through
+     * SDL_AndroidSendMessage from the port's frame loop, so the on-screen pad can
+     * change with it. The constant is SDLActivity's COMMAND_USER + 1.
+     */
+    @Override
+    protected boolean onUnhandledMessage(int command, Object param) {
+        if (command == COMMAND_USER + 1 && param instanceof Integer) {
+            int state = (Integer) param;
+            if (controls != null)
+                controls.setGameState((state & 1) != 0, (state & 2) != 0);
+            return true;
+        }
+        return super.onUnhandledMessage(command, param);
+    }
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);

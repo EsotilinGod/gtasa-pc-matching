@@ -212,7 +212,7 @@ public class GateActivity extends Activity {
                 prefs.getInt(LauncherSettings.KEY_CONTROL_SCALE, 100));
         opacityRow = addSlider(root, "Opacity", 20, 100,
                 prefs.getInt(LauncherSettings.KEY_CONTROL_OPACITY, 55));
-        lookRow = addSlider(root, "Look sensitivity", 20, 200,
+        lookRow = addSlider(root, "Look sensitivity", 30, 250,
                 prefs.getInt(LauncherSettings.KEY_LOOK_SENSITIVITY, 100));
 
         // play
@@ -238,7 +238,8 @@ public class GateActivity extends Activity {
         TextView footer = text(
                 "Controls: left stick moves, drag the rest of the screen to look, "
                         + "the buttons are fire, aim, jump, sprint, enter/exit (USE), "
-                        + "select (OK), camera, weapon change and the pause menu.",
+                        + "select (OK), camera, weapon change and the pause menu. "
+                        + "In a vehicle jump becomes the horn and sprint the handbrake.",
                 12, 0xFF737D83, false);
         footer.setPadding(0, dp(14), 0, 0);
         root.addView(footer);

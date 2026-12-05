@@ -27,6 +27,10 @@ import java.util.List;
  *    is Space, enter/exit a vehicle is F, select is Enter, pause is Escape, ...),
  *  - FIRE and AIM send the left and right mouse buttons.
  *
+ * The pad follows the game: on foot it shows jump and sprint, in a vehicle the same
+ * corner shows the horn and the handbrake, and in a menu the mouse look and mouse
+ * buttons are off so a drag or a stray tap can't click a menu entry.
+ *
  * Multi-touch: one finger can hold the stick while another looks and a third fires.
  */
 public class TouchControlsView extends View {
@@ -36,6 +40,10 @@ public class TouchControlsView extends View {
         final int keyCode;       // 0 for a mouse button
         final int mouseButton;   // MotionEvent.BUTTON_PRIMARY or BUTTON_SECONDARY
         final float nx, ny, nr;  // position and radius, as fractions of the screen
+
+        String vehicleLabel;     // null: the same label in a vehicle
+        boolean showInVehicle = true;
+        boolean showOnFoot = true;
 
         float x, y, r;
         int pointerId = -1;
@@ -49,6 +57,14 @@ public class TouchControlsView extends View {
             this.ny = ny;
             this.nr = nr;
         }
+
+        boolean visible(boolean inVehicle) {
+            return inVehicle ? showInVehicle : showOnFoot;
+        }
+
+        String label(boolean inVehicle) {
+            return inVehicle && vehicleLabel != null ? vehicleLabel : label;
+        }
     }
 
     // the movement directions, each sent as a letter and an arrow key
@@ -59,6 +75,15 @@ public class TouchControlsView extends View {
             {KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_DPAD_LEFT},
             {KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_RIGHT},
     };
+
+    /**
+     * Pixels of finger travel per DirectInput mouse count, before the launcher's own
+     * multiplier. The camera turns by counts, not pixels (Camera.cpp's
+     * Process_FollowPed_SA: 2.5 * FOV/80 * mouse acceleration per count), so a raw
+     * pixel swipe would spin it several turns; at 100% a swipe across half the screen
+     * turns it roughly 110 degrees.
+     */
+    private static final float LOOK_SCALE = 0.30f;
 
     private final float scale;
     private final float opacity;
@@ -79,6 +104,9 @@ public class TouchControlsView extends View {
 
     private int mouseMask;
 
+    private boolean inVehicle;
+    private boolean frontend;
+
     public TouchControlsView(Context context, float scale, float opacity, float lookSensitivity) {
         super(context);
         this.scale = scale;
@@ -90,16 +118,22 @@ public class TouchControlsView extends View {
 
         // the main cluster, bottom right
         add("FIRE", 0, MotionEvent.BUTTON_PRIMARY, 0.885f, 0.755f, 0.090f);
-        add("AIM", 0, MotionEvent.BUTTON_SECONDARY, 0.775f, 0.845f, 0.062f);
-        add("JUMP", KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0.775f, 0.665f, 0.062f);
-        add("RUN", KeyEvent.KEYCODE_SPACE, 0, 0.665f, 0.755f, 0.062f);
+        Control aim = add("AIM", 0, MotionEvent.BUTTON_SECONDARY, 0.775f, 0.845f, 0.062f);
+        aim.vehicleLabel = "LOOK";
+        Control jump = add("JUMP", KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0.775f, 0.665f, 0.062f);
+        jump.showInVehicle = false;
+        Control horn = add("HORN", KeyEvent.KEYCODE_H, 0, 0.775f, 0.665f, 0.062f);
+        horn.showOnFoot = false;
+        Control run = add("RUN", KeyEvent.KEYCODE_SPACE, 0, 0.665f, 0.755f, 0.062f);
+        run.vehicleLabel = "BRAKE";
 
         // vehicle and menu keys, above the cluster
-        add("USE", KeyEvent.KEYCODE_F, 0, 0.905f, 0.585f, 0.052f);
+        Control use = add("USE", KeyEvent.KEYCODE_F, 0, 0.905f, 0.585f, 0.052f);
+        use.vehicleLabel = "EXIT";
         add("OK", KeyEvent.KEYCODE_ENTER, 0, 0.808f, 0.560f, 0.050f);
         add("CAM", KeyEvent.KEYCODE_V, 0, 0.905f, 0.445f, 0.045f);
 
-        // top right: weapons and the pause menu
+        // top right: weapons and the pause menu (in a vehicle Q and E look left and right)
         add("PREV", KeyEvent.KEYCODE_Q, 0, 0.855f, 0.105f, 0.042f);
         add("NEXT", KeyEvent.KEYCODE_E, 0, 0.925f, 0.105f, 0.042f);
         add("MENU", KeyEvent.KEYCODE_ESCAPE, 0, 0.978f, 0.105f, 0.046f);
@@ -108,8 +142,10 @@ public class TouchControlsView extends View {
         labelPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
     }
 
-    private void add(String label, int keyCode, int mouseButton, float nx, float ny, float nr) {
-        controls.add(new Control(label, keyCode, mouseButton, nx, ny, nr));
+    private Control add(String label, int keyCode, int mouseButton, float nx, float ny, float nr) {
+        Control control = new Control(label, keyCode, mouseButton, nx, ny, nr);
+        controls.add(control);
+        return control;
     }
 
     @Override
@@ -151,6 +187,8 @@ public class TouchControlsView extends View {
 
         // the buttons
         for (Control c : controls) {
+            if (!c.visible(inVehicle))
+                continue;
             int fillAlpha = (int) (a * (c.pressed ? 0.62f : 0.34f));
             fill.setStyle(Paint.Style.FILL);
             fill.setColor(c.pressed ? Color.argb(fillAlpha, 108, 204, 120)
@@ -163,12 +201,41 @@ public class TouchControlsView extends View {
                                       : Color.argb((int) (a * 0.85f), 232, 236, 238));
             canvas.drawCircle(c.x, c.y, c.r, border);
 
-            float textSize = c.r * 1.65f / Math.max(2, c.label.length());
+            String label = c.label(inVehicle);
+            float textSize = c.r * 1.65f / Math.max(2, label.length());
             textSize = Math.max(c.r * 0.34f, Math.min(c.r * 0.66f, textSize));
             labelPaint.setTextSize(textSize);
             labelPaint.setColor(Color.argb(a, 245, 247, 248));
             Paint.FontMetrics f = labelPaint.getFontMetrics();
-            canvas.drawText(c.label, c.x, c.y - (f.ascent + f.descent) * 0.5f, labelPaint);
+            canvas.drawText(label, c.x, c.y - (f.ascent + f.descent) * 0.5f, labelPaint);
+        }
+    }
+
+    // ---- the game's state ------------------------------------------------
+
+    /**
+     * Called when the game starts or stops a vehicle and when a menu opens or closes.
+     * The pad changes with it: on foot the third button is jump, in a vehicle it is
+     * the horn and Space is the handbrake; in a menu the mouse buttons and the look
+     * drag are off, so they can't click an entry or turn the camera behind it.
+     */
+    public void setGameState(boolean vehicle, boolean menu) {
+        if (vehicle != inVehicle) {
+            // a button that disappears (jump) mustn't stay held in the game
+            for (Control c : controls) {
+                if (c.pressed && !c.visible(vehicle)) {
+                    release(c);
+                    c.pointerId = -1;
+                }
+            }
+            inVehicle = vehicle;
+            invalidate();
+        }
+        if (menu != frontend) {
+            frontend = menu;
+            if (menu)
+                releaseAll();
+            invalidate();
         }
     }
 
@@ -207,6 +274,8 @@ public class TouchControlsView extends View {
         Control hit = null;
         float best = Float.MAX_VALUE;
         for (Control c : controls) {
+            if (!c.visible(inVehicle))
+                continue;
             float dx = x - c.x, dy = y - c.y;
             float distance = (float) Math.hypot(dx, dy);
             if (distance <= c.r * 1.12f && distance < best) {
@@ -215,10 +284,8 @@ public class TouchControlsView extends View {
             }
         }
         if (hit != null) {
-            if (hit.pointerId == -1) {
+            if (hit.pointerId == -1 && press(hit, x, y))
                 hit.pointerId = id;
-                press(hit, x, y);
-            }
             return;
         }
 
@@ -238,8 +305,8 @@ public class TouchControlsView extends View {
             return;
         }
 
-        // everything else looks around
-        if (lookPointer == -1) {
+        // everything else looks around (but not behind a menu)
+        if (!frontend && lookPointer == -1) {
             lookPointer = id;
             lookX = x;
             lookY = y;
@@ -285,14 +352,20 @@ public class TouchControlsView extends View {
             lookPointer = -1;
     }
 
-    private void press(Control c, float x, float y) {
+    private boolean press(Control c, float x, float y) {
+        // a mouse button would click whatever the game's invisible pointer is over
+        if (frontend && c.mouseButton != 0)
+            return false;
+        c.pressed = true;
         if (c.keyCode != 0) {
             SDLActivity.onNativeKeyDown(c.keyCode);
         } else {
             mouseMask |= c.mouseButton;
-            SDLActivity.onNativeMouse(mouseMask, MotionEvent.ACTION_DOWN, x, y, false);
+            // no absolute position: the game would read the jump from its last mouse
+            // position to the button as camera movement
+            SDLActivity.onNativeMouse(mouseMask, MotionEvent.ACTION_DOWN, 0, 0, true);
         }
-        c.pressed = true;
+        return true;
     }
 
     private void release(Control c) {
@@ -302,8 +375,7 @@ public class TouchControlsView extends View {
             SDLActivity.onNativeKeyUp(c.keyCode);
         } else {
             mouseMask &= ~c.mouseButton;
-            // the release happens where the button is, not wherever the last look ended
-            SDLActivity.onNativeMouse(mouseMask, MotionEvent.ACTION_UP, c.x, c.y, false);
+            SDLActivity.onNativeMouse(mouseMask, MotionEvent.ACTION_UP, 0, 0, true);
         }
         c.pressed = false;
     }
@@ -341,8 +413,10 @@ public class TouchControlsView extends View {
     }
 
     private void look(float dx, float dy) {
-        lookCarryX += dx * lookSensitivity;
-        lookCarryY += dy * lookSensitivity;
+        if (frontend)
+            return;
+        lookCarryX += dx * lookSensitivity * LOOK_SCALE;
+        lookCarryY += dy * lookSensitivity * LOOK_SCALE;
         int moveX = (int) lookCarryX;
         int moveY = (int) lookCarryY;
         if (moveX == 0 && moveY == 0)
@@ -352,7 +426,7 @@ public class TouchControlsView extends View {
         SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, moveX, moveY, true);
     }
 
-    /** Releases everything: called when the game pauses or loses focus. */
+    /** Releases everything: called when the game pauses, loses focus, or opens a menu. */
     public void releaseAll() {
         for (Control c : controls) {
             if (c.pointerId != -1) {
@@ -364,6 +438,7 @@ public class TouchControlsView extends View {
         for (int d = 0; d < 4; d++)
             setDirection(d, false);
         lookPointer = -1;
+        lookCarryX = lookCarryY = 0f;
         mouseMask = 0;
         stickX = stickHomeX;
         stickY = stickHomeY;

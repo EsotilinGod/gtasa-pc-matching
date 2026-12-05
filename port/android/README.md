@@ -10,6 +10,27 @@ password `gtasaport`). CI signs every APK with it, so a new build installs
 over the previous one; Android will not install an update signed with a
 different key. It is not a store key.
 
+## Build 5 — the camera and a pad that follows the game
+
+- The camera no longer shakes. The game centres the mouse every frame
+  (`Main.cpp`'s `Idle` calls `RsMouseSetPos`), and on Android SDL has no
+  driver-side warp: `SDL_WarpMouseInWindow` came back as an absolute motion
+  event, so every frame added the distance from the middle of the screen as a
+  mouse delta and the camera got the look movement again, negated, on the next
+  frame. `PortWindowWarpMouse` is a no-op on Android now; the pad sends
+  relative motion, which is all the game reads.
+- Pressing a button no longer turns the camera either: `FIRE` and `AIM` sent
+  the button's screen position as an absolute mouse motion, which the game read
+  as a large delta. They send relative motion with no movement now.
+- Look is scaled from finger pixels to the mouse counts the camera is written
+  for (`TouchControlsView.LOOK_SCALE`): at 100% a swipe across the screen turns
+  about 110 degrees. The launcher's slider goes from 30% to 250%.
+- The pad follows the game through `SDL_AndroidSendMessage` (the port's frame
+  loop sends "in a vehicle" and "in a menu"): in a vehicle `JUMP` becomes
+  `HORN`, `RUN` becomes `BRAKE` (Space is the handbrake) and `AIM`/`USE` read
+  `LOOK`/`EXIT`; in a menu the mouse look and mouse buttons are off, so a drag
+  or a stray tap can't click an entry.
+
 ## Build 4 — launcher and touch controls
 
 - `GateActivity` is now a launcher: it shows the game folder, resolution,

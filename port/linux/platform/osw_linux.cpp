@@ -18,6 +18,10 @@
 #include <rwcore.h>
 #include <rwplcore.h>
 
+#if defined(__ANDROID__)
+#include <SDL_system.h>
+#endif
+
 #include <execinfo.h>
 #include <math.h>
 #include <signal.h>
@@ -37,6 +41,7 @@
 #include "Core/controllerconfig.h"
 #include "Core/Pad.h"
 #include "Core/Main.h"
+#include "Core/player.h"
 #include "FrontEnd/Frontend.h"
 #include "FrontEnd/loadingscreen.h"
 #include "RwStuff/MemoryMgr.h"
@@ -1866,6 +1871,22 @@ int main(int argc, char **argv)
 
             if (trace && gGameState != lastState)
                 fprintf(stderr, "game state %u\n", (unsigned)(lastState = gGameState));
+#if defined(__ANDROID__)
+            // The on-screen pad follows the game: on foot, in a vehicle, or in a menu. Only changes cross into Java;
+            // SDL_AndroidSendMessage posts them to GameActivity.onUnhandledMessage.
+            {
+                static int padState = -1;
+                int now = 0;
+                if (gGameState == GS_PLAYING_GAME && FindPlayerVehicle(0))
+                    now |= 1;
+                if (gGameState == GS_FRONTEND || FrontEndMenuManager.m_field5c)
+                    now |= 2;
+                if (now != padState) {
+                    padState = now;
+                    SDL_AndroidSendMessage(0x8001, now);
+                }
+            }
+#endif
             switch (gGameState) {
             case GS_START_UP:
                 CLoadingScreen::LoadSplashes(true, false);
