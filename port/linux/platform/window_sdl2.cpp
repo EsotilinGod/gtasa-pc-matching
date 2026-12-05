@@ -279,6 +279,58 @@ void StartTestPads()
         fprintf(stderr, "test pad: %s: %s\n", path, strerror(errno));
 }
 
+// ---- the touch overlay's controller (Android) ----
+//
+// The port's on-screen pad is a game controller the game really sees, not a keyboard in disguise: SDL's virtual
+// joystick API makes one with a game controller's axes and buttons, and the Java overlay feeds it. GTA San Andreas PC
+// then runs in its console mode (its joypad control configuration, menus and all) with no physical controller
+// plugged in, and the right stick turns the camera as on a PlayStation.
+static SDL_Joystick *touchPad;
+
+// SDL controller axis and button numbers, as SDL_GameControllerAxis and SDL_GameControllerButton have them
+extern "C" void PortVirtualPadAttach()
+{
+    if (touchPad)
+        return;
+    SDL_VirtualJoystickDesc desc;
+    memset(&desc, 0, sizeof(desc));
+    desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+    desc.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+    desc.naxes = SDL_CONTROLLER_AXIS_MAX;
+    desc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+    desc.nhats = 1;
+    desc.name = "Phone Controls";
+    int device = SDL_JoystickAttachVirtualEx(&desc);
+    if (device < 0) {
+        fprintf(stderr, "touch pad: %s\n", SDL_GetError());
+        return;
+    }
+    touchPad = SDL_JoystickOpen(device);
+    if (!touchPad) {
+        fprintf(stderr, "touch pad: %s\n", SDL_GetError());
+        return;
+    }
+    fprintf(stderr, "touch pad: %s attached (pad %d)\n", SDL_JoystickName(touchPad), device);
+}
+
+extern "C" void PortVirtualPadAxis(int axis, int value)
+{
+    if (touchPad && axis >= 0 && axis < SDL_CONTROLLER_AXIS_MAX)
+        SDL_JoystickSetVirtualAxis(touchPad, axis, (Sint16)value);
+}
+
+extern "C" void PortVirtualPadButton(int button, int down)
+{
+    if (touchPad && button >= 0 && button < SDL_CONTROLLER_BUTTON_MAX)
+        SDL_JoystickSetVirtualButton(touchPad, button, down ? 1 : 0);
+}
+
+extern "C" void PortVirtualPadHat(int value)
+{
+    if (touchPad)
+        SDL_JoystickSetVirtualHat(touchPad, 0, (Uint8)value);
+}
+
 pthread_mutex_t screenshotLock = PTHREAD_MUTEX_INITIALIZER;
 std::string screenshotPath;
 
@@ -445,6 +497,11 @@ bool PortWindowInitialise()
     eventThread = pthread_self();
     pumpTrace = getenv("GTASA_PORT_TRACE") != NULL;
     StartTestPads();
+#if defined(__ANDROID__)
+    // The on-screen pad is always a pad, never a keyboard: the game starts in its console (joypad) mode even with no
+    // controller plugged in, and the overlay feeds this one through JNI (TouchControlsView).
+    PortVirtualPadAttach();
+#endif
     // the game reads keys, not text (osw.cpp has no WM_CHAR): no input method in between
     SDL_StopTextInput();
     if (getenv("GTASA_PORT_TRACE")) {
@@ -464,6 +521,9 @@ void PortWindowShutdown()
     if (testPad)
         SDL_JoystickClose(testPad);
     testPad = NULL;
+    if (touchPad)
+        SDL_JoystickClose(touchPad);
+    touchPad = NULL;
     if (testPadFile >= 0)
         close(testPadFile);
     testPadFile = -1;
@@ -1092,7 +1152,18 @@ int PortPadEnumerate()
 {
     ClosePads();
     int total = SDL_NumJoysticks();
-    for (int i = 0; i < total; i++) {
+    // A virtual pad (the touch overlay's) comes first: the game reads pad 0, and it is the
+    // one whose face buttons have the normal PlayStation mapping (its vendor and product
+    // are 0, not a special controller's).
+    std::vector<int> order;
+    for (int i = 0; i < total; i++)
+        if (SDL_JoystickIsVirtual(i))
+            order.push_back(i);
+    for (int i = 0; i < total; i++)
+        if (!SDL_JoystickIsVirtual(i))
+            order.push_back(i);
+    for (size_t n = 0; n < order.size(); n++) {
+        int i = order[n];
         if (const char *why = NotAGameController(i)) {
             fprintf(stderr, "SDL2: skipped joystick %d, %s (%04x:%04x, type %s): %s\n", i, SDL_JoystickNameForIndex(i),
                     SDL_JoystickGetDeviceVendor(i), SDL_JoystickGetDeviceProduct(i),
@@ -1144,13 +1215,8 @@ bool PortPadGetInfo(int index, PortPadInfo *info)
     return true;
 }
 
-bool PortPadGetState(int index, PortPadState *state)
+static void ReadPadState(const Pad &pad, PortPadState *state)
 {
-    memset(state, 0, sizeof(*state));
-    state->pov = 0xffffffffu;
-    if (index < 0 || index >= (int)pads.size() || !SDL_JoystickGetAttached(pads[index].joystick))
-        return false;
-    const Pad &pad = pads[index];
     if (pad.controller) {
         SDL_GameController *c = pad.controller;
         state->axes[PORT_PAD_AXIS_X] = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX);
@@ -1165,7 +1231,7 @@ bool PortPadGetState(int index, PortPadState *state)
             state->buttons[4] = 0x80;
         if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > TRIGGER_PRESSED)
             state->buttons[5] = 0x80;
-        return true;
+        return;
     }
     SDL_Joystick *j = pad.joystick;
     int axes = SDL_JoystickNumAxes(j);
@@ -1183,6 +1249,38 @@ bool PortPadGetState(int index, PortPadState *state)
         };
         state->pov = hatAngles[SDL_JoystickGetHat(j, 0) & 15];
     }
+}
+
+bool PortPadGetState(int index, PortPadState *state)
+{
+    memset(state, 0, sizeof(*state));
+    state->pov = 0xffffffffu;
+    if (index < 0 || index >= (int)pads.size() || !SDL_JoystickGetAttached(pads[index].joystick))
+        return false;
+    ReadPadState(pads[index], state);
+#if defined(__ANDROID__)
+    // The touch overlay's virtual controller and a real controller are both the player's,
+    // and the game reads pad 0: merge every other pad's sticks and buttons into it, so a
+    // paired controller keeps working beside the on-screen pad.
+    if (touchPad && index == 0) {
+        for (size_t i = 1; i < pads.size(); i++) {
+            if (!SDL_JoystickGetAttached(pads[i].joystick))
+                continue;
+            PortPadState other;
+            memset(&other, 0, sizeof(other));
+            other.pov = 0xffffffffu;
+            ReadPadState(pads[i], &other);
+            for (int axis = 0; axis < PORT_PAD_AXES; axis++)
+                if (abs((int)other.axes[axis]) > abs((int)state->axes[axis]))
+                    state->axes[axis] = other.axes[axis];
+            for (int button = 0; button < PORT_PAD_BUTTONS; button++)
+                if (other.buttons[button])
+                    state->buttons[button] = 0x80;
+            if (state->pov == 0xffffffffu)
+                state->pov = other.pov;
+        }
+    }
+#endif
     return true;
 }
 

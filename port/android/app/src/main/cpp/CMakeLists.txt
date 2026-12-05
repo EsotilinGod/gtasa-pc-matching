@@ -8,11 +8,24 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 get_filename_component(REPO_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../../../../.. ABSOLUTE)
 set(SDL2_DIR "${REPO_ROOT}/port/android/third_party/SDL2")
+set(OPENAL_DIR "${REPO_ROOT}/port/android/third_party/openal")
 
 if(NOT EXISTS "${SDL2_DIR}/CMakeLists.txt")
     message(FATAL_ERROR
         "SDL2 not found at ${SDL2_DIR}. Run port/android/tools/fetch-sdl2.sh first.")
 endif()
+
+if(NOT EXISTS "${OPENAL_DIR}/lib/libopenal.a")
+    message(FATAL_ERROR
+        "OpenAL Soft not found at ${OPENAL_DIR}. Run port/android/tools/fetch-openal.sh first.")
+endif()
+
+# OpenAL Soft, built for arm64 by tools/fetch-openal.sh: the port's audio device
+# (the game's DirectSound units on OpenAL, port/linux/audio/dsound_openal.cpp).
+add_library(openal STATIC IMPORTED)
+set_target_properties(openal PROPERTIES
+    IMPORTED_LOCATION "${OPENAL_DIR}/lib/libopenal.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${OPENAL_DIR}/include")
 
 # SDL2 itself, for Android: SDLActivity, JNI, GL ES context, input, audio.
 set(SDL_SHARED ON CACHE BOOL "" FORCE)
@@ -39,6 +52,8 @@ target_link_libraries(main
     c++_static
     c++abi
     SDL2::SDL2
+    openal
+    OpenSLES
     android
     log
     EGL

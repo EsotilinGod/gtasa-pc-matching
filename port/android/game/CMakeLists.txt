@@ -3,9 +3,10 @@
 #
 # It is the same code the Linux port builds, with the same switches (PLATFORM_LINUX,
 # GTA_PORT) and the same platform units replaced. What differs is the backend choice:
-# the null audio device, no user-track decoders, no movies, and the render queue's
-# GL ES 2 backend linked as the only one (RQ_SINGLE_BACKEND), so no symbol prefixing
-# step is needed. The launcher (app/src/main/cpp/main.c) calls gtasa_main().
+# OpenAL Soft's OpenSL ES output (port/linux/audio/dsound_openal.cpp), no user-track
+# decoders, no movies, and the render queue's GL ES 2 backend linked as the only one
+# (RQ_SINGLE_BACKEND), so no symbol prefixing step is needed. The launcher
+# (app/src/main/cpp/main.c) calls gtasa_main().
 #
 # Expected to be added by the app's CMakeLists after SDL2::SDL2 exists.
 
@@ -23,6 +24,10 @@ if(NOT EXISTS ${GTASA_RW_INCLUDE}/rwcore.h)
 endif()
 
 include(${PORT_LINUX}/platform-units.cmake)
+
+# PC's audio device units are compiled as they are on OpenAL (audio/dsound_openal.cpp),
+# so they stay out of the replaced-units list.
+list(REMOVE_ITEM GTASA_PLATFORM_UNITS ${GTASA_AUDIO_DEVICE_UNITS})
 
 # ---- sources -------------------------------------------------------------
 
@@ -73,7 +78,8 @@ target_compile_options(gtasa_port_flags INTERFACE
 target_include_directories(gtasa_port_flags INTERFACE ${REPO_ROOT}/src)
 target_include_directories(gtasa_port_flags SYSTEM INTERFACE ${GTASA_RW_INCLUDE})
 # Vorbis's headers (the game's AEVorbisDecoder.cpp), with stubs/vorbis_null.c as the library:
-# Android has no libvorbisfile in the NDK, and audio is the null device for now.
+# Android has no libvorbisfile in the NDK, so Vorbis radio streams are silent while
+# everything else (streams, SFX) plays through OpenAL.
 target_include_directories(gtasa_port_flags INTERFACE
     ${REPO_ROOT}/thirdparty/libvorbis-1.3.7/include
     ${REPO_ROOT}/thirdparty/libogg-1.3.6/include
@@ -161,7 +167,6 @@ set(PLATFORM_GAME_SOURCES
     ${PORT_LINUX}/platform/aliases.cpp
     ${WINDOW_SOURCE}
     ${RENDER_SOURCE}
-    ${PORT_LINUX}/stubs/audio_null.cpp
     ${PORT_LINUX}/stubs/usertracks_null.cpp)
 set(PLATFORM_SOURCES
     ${PORT_LINUX}/platform/win32.cpp
@@ -172,13 +177,14 @@ set(PLATFORM_SOURCES
     ${PORT_LINUX}/platform/diagnostics.cpp
     ${PORT_LINUX}/platform/hang_watchdog.cpp
     ${PORT_LINUX}/platform/modloader.cpp
+    ${PORT_LINUX}/audio/dsound_openal.cpp
     ${REPO_ROOT}/port/android/platform/android_compat.c
     ${PORT_LINUX}/stubs/movie_null.cpp
     ${PORT_LINUX}/stubs/vorbis_null.c
     ${PLATFORM_GAME_SOURCES})
 
 add_library(gtasa_platform OBJECT ${PLATFORM_SOURCES})
-target_link_libraries(gtasa_platform PRIVATE gtasa_port_flags SDL2::SDL2)
+target_link_libraries(gtasa_platform PRIVATE gtasa_port_flags SDL2::SDL2 openal)
 target_include_directories(gtasa_platform PRIVATE ${REPO_ROOT}/src/Game ${REPO_ROOT}/src/RenderWare)
 foreach(source ${PLATFORM_GAME_SOURCES})
     set_property(SOURCE ${source} APPEND PROPERTY COMPILE_OPTIONS ${GAME_CXX_OPTIONS})

@@ -10,6 +10,31 @@ password `gtasaport`). CI signs every APK with it, so a new build installs
 over the previous one; Android will not install an update signed with a
 different key. It is not a store key.
 
+## Build 7 — always a controller, and sound
+
+- **The phone is a console now.** At start the port attaches a virtual SDL
+  game controller ("Phone Controls") even when no controller is paired, and the
+  on-screen pad feeds that controller instead of pretending to be a keyboard
+  and mouse. GTA San Andreas therefore runs in its joypad mode from the first
+  menu: pad prompts, pad control bindings, pad menus. The left stick moves CJ
+  (its travel is analog, from a walk to a sprint), the right stick turns the
+  camera, Cross fires or accelerates, Square sprints or brakes, Triangle jumps
+  or pulls the handbrake, Circle enters or exits a vehicle, R1 aims, L2/R2
+  cycle weapons on foot and look sideways in a vehicle, Start pauses and Select
+  changes the camera. In the front-end the overlay sends the arrow keys and
+  Enter/Escape the PC menus already use, and the right stick is hidden there.
+- **Sound.** The Android build now uses the port's real audio device: PC's
+  DirectSound units on a statically linked OpenAL Soft (OpenSL ES output), so
+  ambient sound, radio, weapons, speech and music play. The build fetches and
+  builds OpenAL Soft for arm64 during CI; nothing is added to the APK from the
+  game. Vorbis radio streams stay silent until a Vorbis decoder is added (the
+  rest of `audio/` plays).
+- **Mods.** `GTA-SA/modloader/` works as in Build 6: one folder per PC mod,
+  loose models and textures packed into `models/modloader.img` read before
+  `gta3.img`, and every other file the game opens by name taken from the mod.
+  `.asi` and CLEO plugins are still x86 Windows code and are not loaded; a mod
+  that ships a whole replacement `gta3.img` is still skipped.
+
 ## Build 6 — your own mods, and no walking on your own
 
 - **No more ghost walking.** The stick used to send a direction the moment a
@@ -140,11 +165,14 @@ export ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/26.1.10909125
 cd port/android
 sh tools/fetch-sdl2.sh
 sh tools/fetch-rw36.sh
+sh tools/fetch-eax.sh
+sh tools/fetch-openal.sh
 gradle assembleDebug
 # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Needs JDK 17, Android SDK 34, build-tools 34.0.0, NDK 26.1.10909125, CMake 3.22.1.
+Needs JDK 17, Android SDK 34, build-tools 34.0.0, NDK 26.1.10909125, CMake 3.22.1
+and the NDK's CMake or a newer one (OpenAL Soft builds with it).
 
 ## Install
 
@@ -168,3 +196,4 @@ adb logcat -s gtasa-android
 | 4 | Touch controls (on-screen pad), menus, physical controller |
 | 5 | Camera fix, pad that adapts to foot/vehicle/menu |
 | 6 | Input hardening, modloader (loose files and models) |
+| 7 | Always-on joypad (console mode), right-stick camera, OpenAL sound |

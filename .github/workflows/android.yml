@@ -34,6 +34,18 @@ jobs:
           path: port/android/third_party/SDL2
           key: sdl2-2.30.9
 
+      - name: Cache OpenAL Soft
+        uses: actions/cache@v4
+        with:
+          path: port/android/third_party/openal
+          key: openal-1.23.1-ndk26-arm64
+
+      - name: Cache EAX header
+        uses: actions/cache@v4
+        with:
+          path: deps/eax40
+          key: eax40-1.6.3
+
       - name: Fetch SDL2
         run: sh port/android/tools/fetch-sdl2.sh
 
@@ -45,6 +57,9 @@ jobs:
 
       - name: Fetch RenderWare headers
         run: sh port/android/tools/fetch-rw36.sh
+
+      - name: Fetch EAX header
+        run: sh port/android/tools/fetch-eax.sh
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -62,6 +77,9 @@ jobs:
             "build-tools;34.0.0" \
             "ndk;26.1.10909125" \
             "cmake;3.22.1"
+
+      - name: Fetch OpenAL Soft
+        run: sh port/android/tools/fetch-openal.sh
 
       - name: Show toolchain
         run: |

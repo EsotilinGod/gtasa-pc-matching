@@ -14,6 +14,7 @@
 #include <SDL.h>
 
 #include <android/log.h>
+#include <jni.h>
 
 #include <pthread.h>
 #include <stdint.h>
@@ -29,6 +30,28 @@
 #define GAME_DIR "/storage/emulated/0/GTA-SA"
 
 extern int gtasa_main(int argc, char **argv);
+
+/* The touch overlay's virtual game controller (platform/window_sdl2.cpp). The pad is
+ * attached when the window starts; these two calls move its sticks and press its
+ * buttons, so the game runs in its console mode without a physical controller. */
+extern void PortVirtualPadAxis(int axis, int value);
+extern void PortVirtualPadButton(int button, int down);
+
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadAxis(JNIEnv *env, jclass clazz, jint axis,
+                                                                               jint value)
+{
+    (void)env;
+    (void)clazz;
+    PortVirtualPadAxis((int)axis, (int)value);
+}
+
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadButton(JNIEnv *env, jclass clazz, jint button,
+                                                                                 jboolean down)
+{
+    (void)env;
+    (void)clazz;
+    PortVirtualPadButton((int)button, down ? 1 : 0);
+}
 
 /* ---- the game's stdout/stderr into logcat --------------------------------- */
 

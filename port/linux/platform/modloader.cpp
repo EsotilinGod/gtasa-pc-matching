@@ -45,6 +45,18 @@ bool ArchiveFile(const std::string &name)
            extension == "ifp" || extension == "rrr";
 }
 
+// PC code: an ASI plugin (modloader's, CLEO's, Silent's ASI Loader's) or a
+// CLEO script. arm64 Android can't run x86 Windows DLLs, so these are counted
+// and reported rather than loaded.
+bool PluginFile(const std::string &name)
+{
+    size_t dot = name.rfind('.');
+    if (dot == std::string::npos)
+        return false;
+    std::string extension = name.substr(dot + 1);
+    return extension == "asi" || extension == "cs" || extension == "cm" || extension == "cleo";
+}
+
 struct ImageEntry {
     std::string name;  // the archive's directory name, lowercase
     std::string path;  // the mod's file
@@ -374,10 +386,16 @@ void PortModLoaderInitialise()
     unsigned long long signature = 1469598103934665603ULL;
     Mix(signature, "gtasa-port-modloader-1");
 
+    int plugins = 0;
     for (size_t i = 0; i < files.size(); i++) {
         std::string rel = files[i].substr(root.size() + 1);
         std::string name = BaseName(files[i]);
         std::string lower = Normalise(name);
+
+        if (PluginFile(lower)) {
+            plugins++;
+            continue;
+        }
 
         std::string gamePath = GamePathOf(rel);
         if (!gamePath.empty())
@@ -413,6 +431,9 @@ void PortModLoaderInitialise()
         mods.ready = true;
         if (!files.empty())
             fprintf(stderr, "modloader: %d files, no models to pack\n", (int)files.size());
+        if (plugins > 0)
+            fprintf(stderr, "modloader: %d PC .asi/CLEO plugin%s skipped (x86 Windows code cannot run on arm64)\n",
+                    plugins, plugins == 1 ? "" : "s");
         return;
     }
 
@@ -432,6 +453,9 @@ void PortModLoaderInitialise()
     mods.ready = true;
     fprintf(stderr, "modloader: %d files, %d models%s%s\n", (int)files.size(), (int)mods.models.size(),
             mods.image.empty() ? "" : ", image ", mods.image.empty() ? "" : mods.image.c_str());
+    if (plugins > 0)
+        fprintf(stderr, "modloader: %d PC .asi/CLEO plugin%s skipped (x86 Windows code cannot run on arm64)\n", plugins,
+                plugins == 1 ? "" : "s");
 }
 
 extern "C" const char *PortModLoaderImageName()
