@@ -539,6 +539,33 @@ bool PortSelectDevice()
     PortWindowSetDisplay(dialog.display);
     ListDialogModes(&dialog);
 
+    // the launcher's resolution ($GTASA_PORT_VIDEOMODE, "WxH", set by the Android app) picks the mode of that size;
+    // without one, an Android build takes the display's largest mode, so the game fills the phone instead of starting
+    // at PC's 800x600 in a box on a 20:9 screen
+    {
+        PortVideoMode modes[PortSelectionDialog::MAX_ITEMS];
+        int modeCount = PortWindowGetVideoModes(modes, PortSelectionDialog::MAX_ITEMS);
+        const char *wanted = getenv("GTASA_PORT_VIDEOMODE");
+        bool found = false;
+        if (wanted && *wanted) {
+            int width = 0, height = 0;
+            if (sscanf(wanted, "%dx%d", &width, &height) == 2) {
+                for (int i = 0; i < modeCount && i < dialog.numModes; i++)
+                    if (modes[i].width == width && modes[i].height == height) {
+                        dialog.mode = i;
+                        found = true;
+                        break;
+                    }
+            }
+            if (!found)
+                fprintf(stderr, "selection: no %s in the display's modes\n", wanted);
+        }
+#if defined(__ANDROID__)
+        if (!found && dialog.numModes > 0)
+            dialog.mode = dialog.numModes - 1;
+#endif
+    }
+
     char saved[32] = "";
     PortSettingsGetString(SETTINGS_SECTION, "Renderer", saved, sizeof(saved));
     if (getenv("GTASA_RENDERER"))

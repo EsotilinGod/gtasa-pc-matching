@@ -1,0 +1,58 @@
+package mu.alma.gtasa.port;
+
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.ViewGroup;
+
+import org.libsdl.app.SDLActivity;
+
+/**
+ * SDL's activity with the on-screen gamepad on top. The launcher (GateActivity)
+ * writes the player's settings to SharedPreferences and to launcher.conf, which
+ * the native entry point reads before starting the game.
+ */
+public class GameActivity extends SDLActivity {
+
+    private TouchControlsView controls;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        SharedPreferences prefs = getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE);
+        if (mLayout != null && prefs.getBoolean(LauncherSettings.KEY_CONTROLS, true)) {
+            controls = new TouchControlsView(this,
+                    prefs.getInt(LauncherSettings.KEY_CONTROL_SCALE, 100) / 100f,
+                    prefs.getInt(LauncherSettings.KEY_CONTROL_OPACITY, 55) / 100f,
+                    prefs.getInt(LauncherSettings.KEY_LOOK_SENSITIVITY, 100) / 100f);
+            mLayout.addView(controls,
+                    new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (controls != null)
+            controls.releaseAll();
+        super.onPause();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus && controls != null)
+            controls.releaseAll();
+    }
+
+    /**
+     * Back pauses the game (Escape, as on the PC) instead of killing it on a
+     * stray press; the game's own menu quits it.
+     */
+    @Override
+    public void onBackPressed() {
+        SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_ESCAPE);
+        SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_ESCAPE);
+    }
+}

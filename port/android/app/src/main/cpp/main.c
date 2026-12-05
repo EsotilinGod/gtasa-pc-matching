@@ -76,11 +76,62 @@ static int game_files_at(const char *dir)
     return access(path, R_OK) == 0;
 }
 
+/* The launcher's settings (GateActivity writes launcher.conf into the app's files
+ * folder): the game folder, the video mode and fullscreen. The native port reads
+ * these as the environment variables it already knows. */
+static void read_launcher_conf(const char *internal, char *game_dir, size_t game_size)
+{
+    char path[1024];
+    char line[2048];
+    FILE *file;
+
+    /* the process outlives the game (SDL unloads libmain.so, then starts it again for
+     * the next session), so a setting the launcher no longer wants must not linger */
+    unsetenv("GTASA_PORT_VIDEOMODE");
+    unsetenv("GTASA_PORT_WINDOWED");
+    unsetenv("GTASA_RENDERER");
+
+    snprintf(path, sizeof(path), "%s/launcher.conf", internal);
+    file = fopen(path, "r");
+    if (!file)
+        return;
+    while (fgets(line, sizeof(line), file)) {
+        char *newline = strchr(line, '\n');
+        char *equals;
+        char *key;
+        char *value;
+        size_t length;
+
+        if (newline)
+            *newline = 0;
+        equals = strchr(line, '=');
+        if (!equals)
+            continue;
+        *equals = 0;
+        key = line;
+        value = equals + 1;
+        length = strlen(value);
+        while (length > 0 && (value[length - 1] == '\r' || value[length - 1] == ' '))
+            value[--length] = 0;
+
+        if (!strcmp(key, "datadir") && *value)
+            snprintf(game_dir, game_size, "%s", value);
+        else if (!strcmp(key, "resolution") && *value)
+            setenv("GTASA_PORT_VIDEOMODE", value, 1);
+        else if (!strcmp(key, "fullscreen") && strcmp(value, "0") == 0)
+            setenv("GTASA_PORT_WINDOWED", "1", 1);
+        else if (!strcmp(key, "renderer") && *value)
+            setenv("GTASA_RENDERER", value, 1);
+    }
+    fclose(file);
+}
+
 int main(int argc, char **argv)
 {
     static char game[1024];
+    static char fallback[1024];
     static char user[1024];
-    const char *dir = GAME_DIR;
+    const char *dir;
     const char *external, *internal;
     char *args[2];
     int result;
@@ -90,36 +141,52 @@ int main(int argc, char **argv)
 
     logcat_start();
 
-    /* the player's folder, else the app's own external/internal folders */
+    /* the launcher's settings, then the folders the game expects */
+    internal = SDL_AndroidGetInternalStoragePath();
+    game[0] = 0;
+    if (internal) {
+        read_launcher_conf(internal, game, sizeof(game));
+        snprintf(user, sizeof(user), "%s/user", internal);
+    } else {
+        snprintf(user, sizeof(user), "/data/data/mu.alma.gtasa.port/files/user");
+    }
+    mkdir(user, 0770);
+
+    dir = game[0] ? game : GAME_DIR;
+
+    /* the player's folder, else the app's own external/internal folders (kept apart from
+     * the launcher's path, which a fallback must not overwrite) */
     if (!game_files_at(dir)) {
         external = SDL_AndroidGetExternalStoragePath();
         if (external) {
-            snprintf(game, sizeof(game), "%s/game", external);
-            if (game_files_at(game))
-                dir = game;
+            snprintf(fallback, sizeof(fallback), "%s/game", external);
+            if (game_files_at(fallback)) {
+                dir = fallback;
+                __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "no game files at %s, using %s", game[0] ? game : GAME_DIR,
+                                    dir);
+            }
         }
     }
     if (!game_files_at(dir)) {
         internal = SDL_AndroidGetInternalStoragePath();
         if (internal) {
-            snprintf(game, sizeof(game), "%s/game", internal);
-            if (game_files_at(game))
-                dir = game;
+            snprintf(fallback, sizeof(fallback), "%s/game", internal);
+            if (game_files_at(fallback)) {
+                dir = fallback;
+                __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "no game files at %s, using %s", game[0] ? game : GAME_DIR,
+                                    dir);
+            }
         }
     }
-
-    internal = SDL_AndroidGetInternalStoragePath();
-    if (internal)
-        snprintf(user, sizeof(user), "%s/user", internal);
-    else
-        snprintf(user, sizeof(user), "/data/data/mu.alma.gtasa.port/files/user");
-    mkdir(user, 0770);
 
     setenv("GTASA_DATA", dir, 1);
     setenv("GTASA_USER_DIR", user, 1);
 
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "game data %s", dir);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "user files %s", user);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "video mode %s%s",
+                        getenv("GTASA_PORT_VIDEOMODE") ? getenv("GTASA_PORT_VIDEOMODE") : "native",
+                        getenv("GTASA_PORT_WINDOWED") ? " (windowed)" : " (fullscreen)");
 
     if (chdir(dir) != 0)
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "chdir %s failed", dir);

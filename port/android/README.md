@@ -3,6 +3,25 @@
 Native Android port of the PC decompilation. The APK contains **no game
 assets**: you need your own copy of PC GTA San Andreas 1.0 on the phone.
 
+## Build 4 — launcher and touch controls
+
+- `GateActivity` is now a launcher: it shows the game folder, resolution,
+  fullscreen, graphics driver and touch-control settings, checks the player's
+  game files and storage access, and starts the game with **PLAY**. It no
+  longer starts the game by itself.
+- The settings are written to `launcher.conf` in the app's files folder;
+  `main.c` reads it and sets `GTASA_DATA`, `GTASA_PORT_VIDEOMODE`,
+  `GTASA_PORT_WINDOWED` and `GTASA_RENDERER` before `gtasa_main()`.
+- The resolution list is built from the display's modes (native first) and the
+  standard PC sizes. Without a choice the port takes the display's largest
+  mode, so the game fills a phone screen instead of 800x600 in a box.
+- `GameActivity` extends SDL's activity and adds `TouchControlsView` over the
+  surface: a left stick (W/A/S/D and the arrow keys the menus use), a look area
+  (relative mouse motion), and buttons for fire, aim, jump, sprint,
+  enter/exit, select, camera, weapon change and the pause menu. They send the
+  PC game's own keyboard and mouse events, so its control mapping still works.
+- Physical keyboards, mice and game controllers still work as before.
+
 ## Build 3 — the game
 
 - `port/android/game/CMakeLists.txt` builds the same sources as the Linux port:
@@ -17,8 +36,8 @@ assets**: you need your own copy of PC GTA San Andreas 1.0 on the phone.
 - `app/src/main/cpp/main.c` is `SDL_main`: it redirects stdout/stderr to
   logcat, sets `GTASA_DATA`/`GTASA_USER_DIR`, and calls `gtasa_main()`
   (`port/linux/platform/osw_linux.cpp`, built for Android).
-- `GateActivity` checks the player's game folder and storage access before
-  starting `SDLActivity`; it does not start the game without them.
+- The launcher does not start the game without the player's files and storage
+  access.
 
 ### Game files
 
@@ -31,7 +50,8 @@ Copy the PC game into:
 
 `models/gta3.img` and `data/gta.dat` must exist. On Android 11+ the app asks
 for "All files access" so native code can read that folder. Saves and
-`gta_sa.set` go to the app's internal files folder, not the game folder.
+`gta_sa.set` go to the app's internal files folder, not the game folder. The
+launcher's folder field accepts another path if the files live elsewhere.
 
 ## Build 2 (superseded)
 

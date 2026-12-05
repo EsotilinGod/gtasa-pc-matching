@@ -20,13 +20,14 @@
         android:hardwareAccelerated="true"
         android:requestLegacyExternalStorage="true">
 
-        <!-- Checks the player's game files and storage access, then starts SDL. -->
+        <!-- The launcher: game folder, display, driver and touch settings. -->
         <activity
             android:name="mu.alma.gtasa.port.GateActivity"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode|density|smallestScreenSize"
-            android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+            android:theme="@android:style/Theme.Material.NoActionBar">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -34,12 +35,13 @@
             </intent-filter>
         </activity>
 
+        <!-- SDL's activity with the on-screen gamepad on top. -->
         <activity
-            android:name="org.libsdl.app.SDLActivity"
+            android:name="mu.alma.gtasa.port.GameActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode|density|smallestScreenSize"
-            android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+            android:theme="@android:style/Theme.NoTitleBar">
 
             <meta-data
                 android:name="android.app.lib_name"
