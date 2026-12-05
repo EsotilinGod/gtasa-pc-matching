@@ -3,6 +3,13 @@
 Native Android port of the PC decompilation. The APK contains **no game
 assets**: you need your own copy of PC GTA San Andreas 1.0 on the phone.
 
+### Signing
+
+`keystore/debug.keystore` is a fixed sideloading key (alias `gtasa`,
+password `gtasaport`). CI signs every APK with it, so a new build installs
+over the previous one; Android will not install an update signed with a
+different key. It is not a store key.
+
 ## Build 4 — launcher and touch controls
 
 - `GateActivity` is now a launcher: it shows the game folder, resolution,

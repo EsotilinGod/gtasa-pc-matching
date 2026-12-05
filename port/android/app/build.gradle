@@ -33,13 +33,26 @@ android {
         }
     }
 
+    signingConfigs {
+        // A fixed key in the repository, so every CI build has the same signature and
+        // a new APK installs over the old one (Android refuses updates signed by a
+        // different key). It is a sideloading key, not a store key.
+        sideload {
+            storeFile file('../keystore/debug.keystore')
+            storePassword 'gtasaport'
+            keyAlias 'gtasa'
+            keyPassword 'gtasaport'
+        }
+    }
+
     buildTypes {
         debug {
             debuggable true
+            signingConfig signingConfigs.sideload
         }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.sideload
         }
     }
 
