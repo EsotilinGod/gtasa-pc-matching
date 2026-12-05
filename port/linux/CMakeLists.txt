@@ -609,7 +609,7 @@ target_link_libraries(gtasa_survey PRIVATE gtasa_port_flags)
 # The Win32 shim's own test (ctest --test-dir build/linux): its file calls on a handle that isn't an open file fail
 # as on Windows (#4758)
 enable_testing()
-add_executable(win32_handles_test tests/win32_handles.cpp platform/win32.cpp)
+add_executable(win32_handles_test tests/win32_handles.cpp platform/win32.cpp platform/modloader.cpp)
 target_link_libraries(win32_handles_test PRIVATE gtasa_port_flags pthread)
 add_test(NAME win32_handles COMMAND win32_handles_test)
 
