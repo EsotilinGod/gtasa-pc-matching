@@ -423,12 +423,35 @@ public class GateActivity extends Activity {
         File dir = currentDir();
         boolean files = gameFilesPresent(dir);
         boolean access = hasStorageAccess();
+        int mods = files ? countModFiles(new File(dir, "modloader"), 0) : 0;
         StringBuilder out = new StringBuilder();
         out.append(files ? "Game files found \u2713" : "Game files not found");
         out.append('\n').append(dir.getAbsolutePath());
         out.append('\n').append(access ? "Storage access: granted" : "Storage access: needed");
+        out.append('\n').append(mods > 0
+                ? "Mods: " + mods + " file" + (mods == 1 ? "" : "s") + " in modloader/"
+                : "Mods: none (put PC mods in modloader/)");
         status.setText(out.toString());
         status.setTextColor(files && access ? 0xFF9BE59B : 0xFFFFC777);
+    }
+
+    /** The files in the player's modloader folder, a bound so a huge folder can't stall the launcher. */
+    private static int countModFiles(File folder, int depth) {
+        if (depth > 8)
+            return 0;
+        File[] entries = folder.listFiles();
+        if (entries == null)
+            return 0;
+        int count = 0;
+        for (File entry : entries) {
+            if (count > 5000)
+                break;
+            if (entry.isDirectory())
+                count += countModFiles(entry, depth + 1);
+            else
+                count++;
+        }
+        return count;
     }
 
     private void startGame() {

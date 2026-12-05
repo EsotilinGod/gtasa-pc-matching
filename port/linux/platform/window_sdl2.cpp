@@ -420,6 +420,16 @@ bool IsPad(SDL_JoystickID id)
 
 bool PortWindowInitialise()
 {
+#if defined(__ANDROID__)
+    // A phone's accelerometer is not a game controller: SDL otherwise lists it as a
+    // joystick named "Android Accelerometer", whose X and Y axes the game's pad code
+    // could read as a stick, moving the player with nobody touching the screen.
+    SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");
+    // The on-screen pad turns touches into the game's keys and relative mouse counts
+    // itself. SDL's synthetic mouse events from a touch would add a second, absolute
+    // pointer behind it (a tap would fire the weapon and move the camera).
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+#endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return false;

@@ -85,6 +85,17 @@ public class TouchControlsView extends View {
      */
     private static final float LOOK_SCALE = 0.30f;
 
+    /**
+     * The stick's dead zone, in fractions of its radius. A direction starts only
+     * past ENGAGE and stays until the thumb comes back inside RELEASE (hysteresis,
+     * so a thumb resting near a threshold doesn't chatter). DEAD is the whole
+     * travel below which nothing is held: a finger that lands and stays, or
+     * jitters a few pixels while the phone is held, must not walk CJ anywhere.
+     */
+    private static final float STICK_ENGAGE = 0.34f;
+    private static final float STICK_RELEASE = 0.22f;
+    private static final float STICK_DEAD = 0.12f;
+
     private final float scale;
     private final float opacity;
     private final float lookSensitivity;
@@ -96,6 +107,9 @@ public class TouchControlsView extends View {
 
     private float stickX, stickY, stickRadius, knobX, knobY;
     private float stickHomeX, stickHomeY;
+    // where the thumb landed, unclamped: directions are measured from here, not
+    // from the ring's drawn (clamped) centre, so a touch near an edge is neutral
+    private float stickOriginX, stickOriginY;
     private int stickPointer = -1;
     private final boolean[] directionHeld = new boolean[4];
 
@@ -164,6 +178,22 @@ public class TouchControlsView extends View {
             c.y = h * c.ny;
             c.r = unit * c.nr * scale;
         }
+    }
+
+    // A touch can end without an ACTION_UP: the system takes the gesture, the
+    // activity goes away, or the window is hidden. Releasing here is the safety
+    // net that keeps a held W/A/S/D from walking CJ while nobody is touching.
+    @Override
+    protected void onDetachedFromWindow() {
+        releaseAll();
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        if (visibility != VISIBLE)
+            releaseAll();
+        super.onWindowVisibilityChanged(visibility);
     }
 
     // ---- drawing ---------------------------------------------------------
@@ -245,11 +275,18 @@ public class TouchControlsView extends View {
     public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                // A down starts a gesture. Anything still marked held is a touch
+                // Android never sent the end of: let it go before this one starts,
+                // or a lost up leaves CJ walking on his own.
+                releaseAll();
+                pointerDown(event, event.getActionIndex());
+                break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 pointerDown(event, event.getActionIndex());
                 break;
             case MotionEvent.ACTION_MOVE:
                 pointerMove(event);
+                releaseLostPointers(event);
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
@@ -294,13 +331,21 @@ public class TouchControlsView extends View {
         if (x < getWidth() * 0.45f) {
             if (stickPointer == -1) {
                 stickPointer = id;
+                // Directions count from where the finger actually landed. The ring is
+                // drawn a little inside the screen (a thumb at the very edge would put
+                // half of it off), but that clamp must not read as a push: touching
+                // down alone sends nothing, so a resting thumb never walks CJ.
+                stickOriginX = x;
+                stickOriginY = y;
                 stickX = Math.max(stickRadius * 0.7f,
                         Math.min(x, getWidth() * 0.45f - stickRadius * 0.3f));
                 stickY = Math.max(stickRadius * 0.7f,
                         Math.min(y, getHeight() - stickRadius * 0.7f));
                 knobX = stickX;
                 knobY = stickY;
-                updateStick(x, y);
+                // a key a lost up might have left held goes with the new touch
+                for (int d = 0; d < 4; d++)
+                    setDirection(d, false);
             }
             return;
         }
@@ -337,19 +382,38 @@ public class TouchControlsView extends View {
                 c.pointerId = -1;
             }
         }
-        if (id == stickPointer) {
-            stickPointer = -1;
-            stickX = stickHomeX;
-            stickY = stickHomeY;
-            knobX = stickX;
-            knobY = stickY;
-            setDirection(FORWARD, false);
-            setDirection(BACK, false);
-            setDirection(LEFT, false);
-            setDirection(RIGHT, false);
-        }
+        if (id == stickPointer)
+            releaseStick();
         if (id == lookPointer)
             lookPointer = -1;
+    }
+
+    /**
+     * A pointer we were tracking is gone from the event, though no ACTION_UP named
+     * it: Android can lose one when a system gesture or a second window takes over.
+     * Releasing it here keeps a direction or a button from staying held forever.
+     */
+    private void releaseLostPointers(MotionEvent event) {
+        for (Control c : controls) {
+            if (c.pointerId != -1 && event.findPointerIndex(c.pointerId) == -1) {
+                release(c);
+                c.pointerId = -1;
+            }
+        }
+        if (stickPointer != -1 && event.findPointerIndex(stickPointer) == -1)
+            releaseStick();
+        if (lookPointer != -1 && event.findPointerIndex(lookPointer) == -1)
+            lookPointer = -1;
+    }
+
+    private void releaseStick() {
+        stickPointer = -1;
+        stickX = stickHomeX;
+        stickY = stickHomeY;
+        knobX = stickX;
+        knobY = stickY;
+        for (int d = 0; d < 4; d++)
+            setDirection(d, false);
     }
 
     private boolean press(Control c, float x, float y) {
@@ -381,23 +445,40 @@ public class TouchControlsView extends View {
     }
 
     private void updateStick(float x, float y) {
-        float dx = (x - stickX) / stickRadius;
-        float dy = (y - stickY) / stickRadius;
+        // travel from where the thumb landed, not from the drawn ring's centre
+        float dx = (x - stickOriginX) / stickRadius;
+        float dy = (y - stickOriginY) / stickRadius;
         float length = (float) Math.hypot(dx, dy);
+
+        // the knob stops at the ring; the directions read the same way
+        float shownX = dx, shownY = dy;
         if (length > 1f) {
-            dx /= length;
-            dy /= length;
+            shownX /= length;
+            shownY /= length;
             length = 1f;
         }
-        knobX = stickX + dx * stickRadius * 0.62f;
-        knobY = stickY + dy * stickRadius * 0.62f;
+        knobX = stickX + shownX * stickRadius * 0.62f;
+        knobY = stickY + shownY * stickRadius * 0.62f;
 
-        // thirds of the stick, so a direction is held until the thumb leaves it
-        float threshold = 0.30f;
-        setDirection(FORWARD, dy < -threshold);
-        setDirection(BACK, dy > threshold);
-        setDirection(LEFT, dx < -threshold);
-        setDirection(RIGHT, dx > threshold);
+        if (length < STICK_DEAD) {
+            for (int d = 0; d < 4; d++)
+                setDirection(d, false);
+            return;
+        }
+
+        // Each axis engages past STICK_ENGAGE and lets go inside STICK_RELEASE, so a
+        // hand that holds the phone still doesn't make CJ drift.
+        setDirectionHeld(FORWARD, dy < -STICK_ENGAGE, dy < -STICK_RELEASE);
+        setDirectionHeld(BACK, dy > STICK_ENGAGE, dy > STICK_RELEASE);
+        setDirectionHeld(LEFT, dx < -STICK_ENGAGE, dx < -STICK_RELEASE);
+        setDirectionHeld(RIGHT, dx > STICK_ENGAGE, dx > STICK_RELEASE);
+    }
+
+    private void setDirectionHeld(int direction, boolean engage, boolean stillOn) {
+        if (directionHeld[direction])
+            setDirection(direction, stillOn);
+        else
+            setDirection(direction, engage);
     }
 
     private void setDirection(int direction, boolean held) {
@@ -434,16 +515,10 @@ public class TouchControlsView extends View {
                 c.pointerId = -1;
             }
         }
-        stickPointer = -1;
-        for (int d = 0; d < 4; d++)
-            setDirection(d, false);
+        releaseStick();
         lookPointer = -1;
         lookCarryX = lookCarryY = 0f;
         mouseMask = 0;
-        stickX = stickHomeX;
-        stickY = stickHomeY;
-        knobX = stickX;
-        knobY = stickY;
         invalidate();
     }
 }

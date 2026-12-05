@@ -2324,12 +2324,25 @@ void CStreaming::LoadCdDirectory()
 
     ms_imageSize = GetGTA3ImgSize();
 
+#if defined(PLATFORM_LINUX)
+    // the player's modloader image (platform/modloader.h) first: a model it holds keeps its
+    // place there, and the gta3.img copy of the same name is then skipped by the
+    // GetCdPosnAndSize test in LoadCdDirectory, so a loose .dff/.txd/.col wins
+    int32 modImage = GetModLoaderImageIndex();
+    if (modImage >= 0 && modImage < NUM_STREAMING_FILES && ms_files[modImage].m_bRegister)
+        LoadCdDirectory(ms_files[modImage].m_name, modImage);
+#endif
+
     // original bug: the name is read before the bound is tested, so with all eight images in use it reads past
     // ms_files
     i = 0;
     while (ms_files[i].m_name[0] != '\0' && i < NUM_STREAMING_FILES)
     {
-        if (ms_files[i].m_bRegister)
+        if (ms_files[i].m_bRegister
+#if defined(PLATFORM_LINUX)
+            && i != GetModLoaderImageIndex()
+#endif
+        )
             LoadCdDirectory(ms_files[i].m_name, i);
         i++;
     }

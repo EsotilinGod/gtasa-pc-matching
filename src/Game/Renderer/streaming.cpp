@@ -181,6 +181,11 @@ CLinkList<CEntity *> CStreaming::ms_rwObjectInstances;
 static RwStream gStreamingStream;
 static int32 gGta3ImageIndex;
 static int32 gGtaIntImageIndex;  // not in Android's
+#if defined(PLATFORM_LINUX)
+// the player's modloader folder (platform/modloader.cpp): the image of its loose models, or -1
+extern "C" const char *PortModLoaderImageName();
+static int32 gModLoaderImageIndex = -1;
+#endif
 static CLink<CEntity *> *pCurrentRenderLink;
 uint32 CStreaming::ms_memoryAvailable = 25600000;
 int32 CStreaming::desiredNumVehiclesLoaded = 12;
@@ -289,6 +294,13 @@ void CStreaming::InitImageList()
 
     gGta3ImageIndex = AddImageToList("MODELS\\GTA3.IMG", true);
     gGtaIntImageIndex = AddImageToList("MODELS\\GTA_INT.IMG", true);
+#if defined(PLATFORM_LINUX)
+    // the mods' models go in an image of their own after the game's two. It is parsed first
+    // (LoadCdDirectory) so its entries claim their models before gta3.img can
+    gModLoaderImageIndex = -1;
+    if (const char *modImage = PortModLoaderImageName())
+        gModLoaderImageIndex = AddImageToList(modImage, true);
+#endif
 }
 
 // Equivalent, and outside #ifdef NONMATCHING as InitImageList inlines it: its inlined strcpy addresses [eax + edx] in the original
@@ -3985,3 +3997,10 @@ int32 CStreaming::GetGta3ImageIndex()
 {
     return gGta3ImageIndex;
 }
+
+#if defined(PLATFORM_LINUX)
+int32 CStreaming::GetModLoaderImageIndex()
+{
+    return gModLoaderImageIndex;
+}
+#endif

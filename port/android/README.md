@@ -10,6 +10,47 @@ password `gtasaport`). CI signs every APK with it, so a new build installs
 over the previous one; Android will not install an update signed with a
 different key. It is not a store key.
 
+## Build 6 — your own mods, and no walking on your own
+
+- **No more ghost walking.** The stick used to send a direction the moment a
+  thumb touched down near a screen edge: directions were measured from the
+  ring's clamped centre, so the clamp itself looked like a push. Directions
+  now count from where the thumb actually landed, nothing is sent until it
+  moves, and a dead zone with hysteresis (starts at 34% of the stick, stops at
+  22%) keeps a resting or jittering thumb neutral. A new touch, a lost pointer,
+  the activity pausing, losing focus or being hidden all release every key, so
+  a missed `ACTION_UP` cannot leave CJ walking.
+- SDL's Android accelerometer joystick is off (`SDL_HINT_ACCELEROMETER_AS_JOYSTICK=0`);
+  a phone tilted in the hand can no longer look like a controller stick. SDL's
+  touch-to-mouse events are off too: the pad sends its own mouse counts, and a
+  synthetic absolute pointer behind it could fire a weapon or turn the camera.
+- **Modloader support.** Put PC mods in `GTA-SA/modloader/`, one folder per mod
+  as PC modloader expects:
+
+  ```
+  GTA-SA/modloader/My car mod/infernus.dff
+  GTA-SA/modloader/My car mod/infernus.txd
+  GTA-SA/modloader/Handling/data/handling.cfg
+  ```
+
+  On start the port scans the folder before the game opens anything:
+  - every loose `.dff`, `.txd`, `.col`, `.ipl`, `.ifp` and `.rrr` is packed
+    into `models/modloader.img`, which the streaming code reads **before**
+    `gta3.img`, so a model or texture with the same name wins;
+  - any other file the game opens by name (`.cfg`, `.dat`, `.ide`, `.ipl`,
+    sound banks, ...) is opened from the mod instead, both when the mod mirrors
+    the game's folders and when it only has the file name;
+  - the archive is cached and only rewritten when a mod file changes, and the
+    launcher shows how many files it found.
+
+  Mods that only replace files — cars, skins, weapons, textures, handling and
+  other data lines, new `ide`/`ipl` map entries with their files — work this
+  way. PC `.asi` and CLEO plugins are x86 Windows code and are not loaded, and a
+  mod that ships a whole replacement `gta3.img` is skipped. Archives (`.zip`,
+  `.rar`, `.7z`) must be extracted into the modloader folder first. When two
+  mods replace the same file, the one later in the folder's name order wins;
+  restart the game after adding or changing mods.
+
 ## Build 5 — the camera and a pad that follows the game
 
 - The camera no longer shakes. The game centres the mouse every frame
@@ -74,6 +115,7 @@ Copy the PC game into:
 ```
 /storage/emulated/0/GTA-SA/
     models/   data/   audio/   anim/   text/   movies/   ...
+    modloader/   (optional: PC mods, see Build 6)
 ```
 
 `models/gta3.img` and `data/gta.dat` must exist. On Android 11+ the app asks
@@ -124,5 +166,5 @@ adb logcat -s gtasa-android
 | 2 | SDL2 Android backend |
 | 3 | The game: src/, platform layer, GL ES 2 renderer, game-folder gate |
 | 4 | Touch controls (on-screen pad), menus, physical controller |
-| 5 | Audio (OpenAL Soft), movies (FFmpeg), user tracks |
-| 6 | Performance pass, release signing |
+| 5 | Camera fix, pad that adapts to foot/vehicle/menu |
+| 6 | Input hardening, modloader (loose files and models) |

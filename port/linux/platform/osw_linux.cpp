@@ -9,6 +9,7 @@
 // states, their pause on focus) on movie/dshow_ffmpeg.cpp's DirectShow (FFmpeg). DirectInput's mouse and pads are
 // osw.cpp's own code, on platform/dinput_port.cpp's DirectInput (the window layer's mouse and pads).
 #include "platform.h"
+#include "modloader.h"
 
 #include <windows.h>
 #include <d3d9.h>
@@ -1759,6 +1760,10 @@ int main(int argc, char **argv)
     // the game's folder, before anything reads it (CFileMgr::Initialise takes the working directory)
     if (!PortSelectDataDirectory(&argc, argv))
         return 1;
+
+    // the player's modloader folder, before the game opens anything: its data files replace the
+    // game's from here on, and its loose models are packed into an image CStreaming reads first
+    PortModLoaderInitialise();
 
     {
         // on a stack of its own, as a crash may be the stack's

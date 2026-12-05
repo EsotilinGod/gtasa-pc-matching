@@ -282,6 +282,11 @@ public:
     static void StreamPedsForInterior(Int32 InteriorType);
     static Int32 FindMIPedSlotForInterior(Int32 Slot);
     static int32 GetGta3ImageIndex();
+#if defined(PLATFORM_LINUX)
+    // The player's modloader image's slot, or -1 when they have no loose models: it is read before
+    // gta3.img, so a model it holds wins over the same model in the game's archives (platform/modloader.h)
+    static int32 GetModLoaderImageIndex();
+#endif
     static void LoadCdDirectory();
     static void LoadCdDirectory(const char *pDirName, int32 imgIndex);
     static void DeleteRwObjectsInSectorList(CPtrList &list, Int32 x = -1, Int32 y = -1);

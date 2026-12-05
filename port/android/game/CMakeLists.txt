@@ -171,6 +171,7 @@ set(PLATFORM_SOURCES
     ${PORT_LINUX}/platform/dinput_port.cpp
     ${PORT_LINUX}/platform/diagnostics.cpp
     ${PORT_LINUX}/platform/hang_watchdog.cpp
+    ${PORT_LINUX}/platform/modloader.cpp
     ${REPO_ROOT}/port/android/platform/android_compat.c
     ${PORT_LINUX}/stubs/movie_null.cpp
     ${PORT_LINUX}/stubs/vorbis_null.c
