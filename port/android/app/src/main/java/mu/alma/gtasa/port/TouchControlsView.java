@@ -180,11 +180,12 @@ public class TouchControlsView extends View {
         add("SQUARE", PAD_X, -1, 0, 0f, 0f, 0.057f, SYMBOL_SQUARE, false);
         add("TRIANGLE", PAD_Y, -1, 0, 0f, 0f, 0.057f, SYMBOL_TRIANGLE, false);
 
-        // shoulders and triggers, at the top corners where index fingers rest
-        add("L2", -1, AXIS_TRIGGER_LEFT, 0, 0.075f, 0.105f, 0.040f, SYMBOL_NONE, true);
-        add("L1", PAD_LEFT_SHOULDER, -1, 0, 0.075f, 0.220f, 0.040f, SYMBOL_NONE, true);
-        add("R1", PAD_RIGHT_SHOULDER, -1, 0, 0.925f, 0.220f, 0.040f, SYMBOL_NONE, true);
-        add("R2", -1, AXIS_TRIGGER_RIGHT, 0, 0.925f, 0.105f, 0.040f, SYMBOL_NONE, true);
+        // shoulders and triggers, at the top corners where index fingers rest: L1/R1 are
+        // the upper bumpers, L2/R2 the triggers below them, as on a DualShock
+        add("L1", PAD_LEFT_SHOULDER, -1, 0, 0.075f, 0.105f, 0.040f, SYMBOL_NONE, true);
+        add("L2", -1, AXIS_TRIGGER_LEFT, 0, 0.075f, 0.220f, 0.040f, SYMBOL_NONE, true);
+        add("R2", -1, AXIS_TRIGGER_RIGHT, 0, 0.925f, 0.220f, 0.040f, SYMBOL_NONE, true);
+        add("R1", PAD_RIGHT_SHOULDER, -1, 0, 0.925f, 0.105f, 0.040f, SYMBOL_NONE, true);
 
         // Select and Start, in the middle, as on the pad
         add("SELECT", PAD_BACK, -1, 0, 0.455f, 0.085f, 0.034f, SYMBOL_NONE, true);
@@ -196,7 +197,7 @@ public class TouchControlsView extends View {
 
         // pressing a stick: L3 ducks on foot and sounds the horn in a vehicle, R3 looks behind
         add("L3", PAD_LEFT_STICK, -1, 0, 0.285f, 0.600f, 0.040f, SYMBOL_NONE, false);
-        add("R3", PAD_RIGHT_STICK, -1, 0, 0.700f, 0.930f, 0.038f, SYMBOL_NONE, false);
+        add("R3", PAD_RIGHT_STICK, -1, 0, 0.700f, 0.940f, 0.036f, SYMBOL_NONE, false);
 
         labelPaint.setTextAlign(Paint.Align.CENTER);
         labelPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
