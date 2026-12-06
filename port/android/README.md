@@ -161,14 +161,35 @@ On start the port scans the folder before the game opens anything:
   game's folders or only contains the file name;
 - an `.img` a mod ships is opened instead of the game's, including a whole
   replacement `gta3.img` (PC modloader's `std.img` behaviour);
+- `modloader.ini` in the `modloader` folder is read for load **priority** and
+  to **disable** a mod without deleting it (PC modloader's format);
 - the archive is cached and only rewritten when a mod file changes, and the
   launcher shows how many files it found.
 
 This works for mods that replace files: cars, skins, weapons, textures,
 handling and other data lines, new `ide`/`ipl` map entries with their files.
-When two mods replace the same file or line, the one later in the folder's
-name order wins. Archives (`.zip`, `.rar`, `.7z`) must be extracted first.
-Restart the game after adding or changing mods.
+When two mods replace the same file or line, the one later in priority order
+(and then in folder-name order) wins. Archives (`.zip`, `.rar`, `.7z`) must be
+extracted first. Restart the game after adding or changing mods.
+
+### modloader.ini
+
+PC modloader writes `modloader.ini` in the `modloader` folder. The port reads
+the two sections that decide what loads:
+
+```ini
+[Profiles.Default.Priority]
+My car mod = 50
+
+[Profiles.Default.IgnoreMods]
+Broken map = 1
+```
+
+A higher priority loads later, so it wins when two mods replace the same file
+or line. `IgnoreMods` skips a mod without deleting it. A mod is named by its
+folder, or by its file name (without the extension) for a file at the
+`modloader` root. The older top-level `[Priority]` and `[IgnoreMods]` sections
+are accepted too. The launcher log says how many mods were disabled.
 
 Structured data files (`ide`, `ipl`, `timecyc.dat`, `water.dat`, `plants.dat`,
 `popcycle.dat`, `fonts.dat`) are still replaced whole, not merged: their
@@ -285,13 +306,17 @@ errors.
   `std.img` behaviour. The CD stream asks the modloader first.
 - **Root-layout data files.** A mod that puts `handling.cfg` at its own root
   (instead of `data/handling.cfg`) is merged as the game's data file.
+- **`modloader.ini` priority and disable list**, in PC modloader's format:
+  `[Profiles.Default.Priority]` decides load order and
+  `[Profiles.Default.IgnoreMods]` skips a mod without deleting it.
 - **Merging is logged.** `port.log` now says how many data files were merged,
   and a failed merge says which file and why.
 - Version `1.0.2` (versionCode 14). Everything from 1.0.1 — folder picker,
   PlayStation pad, sound, icon — is unchanged.
 
-Still not in this stage: CLEO `.cs`, ASI plugins, FXT, profiles, and the
-structured mergers for `ide`/`ipl`/`timecyc`/`water`/`plants`/`popcycle`.
+Still not in this stage: CLEO `.cs`, ASI plugins, FXT, named profiles, hot
+reload, and the structured mergers for
+`ide`/`ipl`/`timecyc`/`water`/`plants`/`popcycle`.
 
 ### 1.0.1 — the game files can live anywhere
 

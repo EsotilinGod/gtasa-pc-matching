@@ -46,6 +46,25 @@ replacement `gta3.img`. The CD stream asks the modloader first, so a
 Only use a replacement `gta3.img` whose contents you trust: a partial or
 broken archive breaks streaming.
 
+### modloader.ini — priority and turning a mod off
+
+PC modloader writes `modloader.ini` in the `modloader` folder. The port reads
+the two sections that decide what loads:
+
+```ini
+[Profiles.Default.Priority]
+My car mod = 50
+
+[Profiles.Default.IgnoreMods]
+Broken map = 1
+```
+
+A higher priority loads later, so it wins when two mods replace the same file
+or line. `IgnoreMods` skips a mod without deleting it. A mod is named by its
+folder, or by its file name (without the extension) for a file at the
+`modloader` root. The older top-level `[Priority]` and `[IgnoreMods]` sections
+are accepted too, and the log says how many mods were disabled.
+
 ### Logging
 
 `port.log` now says how many data files were merged, and a failed merge says
@@ -104,7 +123,8 @@ GTA-SA/modloader/Map/models/new.img
   realistic route for script mods).
 - **ASI plugins** — 32-bit x86 Windows DLLs; cannot run on arm64. Specific
   features can be rebuilt natively.
-- **FXT** text overrides, profiles, hot-reload.
+- **FXT** text overrides, named profiles (only `Profiles.Default` is read),
+  hot-reload.
 - **Structured mergers** for `ide`/`ipl`/`timecyc`/`water`/`plants`/`popcycle`.
 
 ---

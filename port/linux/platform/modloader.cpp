@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -551,6 +552,91 @@ bool MergeDataFile(const std::string &base, const std::string &gamePath,
     return true;
 }
 
+// ---- modloader.ini (PC modloader's priority and disable list) --------------
+// PC modloader writes a modloader.ini in the modloader folder with, among
+// other things, the load priority of each mod and the ones the player turned
+// off. The port reads the two sections that matter for loading files:
+//
+//   [Profiles.Default.Priority]      MyMod = 50    (higher loads later, wins)
+//   [Profiles.Default.IgnoreMods]    MyMod = 1     (the mod is skipped)
+//
+// The older top-level [Priority]/[IgnoreMods] names are accepted too. A mod is
+// named by its folder under modloader/, or by its file name (without the
+// extension) for a file at the folder's root.
+struct ModSettings
+{
+    std::map<std::string, int> priority;
+    std::set<std::string> ignored;
+    bool found;
+
+    ModSettings() : found(false) {}
+};
+
+// "MyMod/data/handling.cfg" -> "mymod"; "infernus.dff" -> "infernus"
+std::string ModNameOf(const std::string &relative)
+{
+    size_t slash = relative.find('/');
+    if (slash != std::string::npos)
+        return LowerText(relative.substr(0, slash));
+    std::string name = relative;
+    size_t dot = name.rfind('.');
+    if (dot != std::string::npos)
+        name.erase(dot);
+    return LowerText(name);
+}
+
+bool Truthy(const std::string &value)
+{
+    std::string text = LowerText(TrimText(value));
+    return !text.empty() && text != "0" && text != "false" && text != "no" && text != "off";
+}
+
+ModSettings ReadModSettings(const std::string &path)
+{
+    ModSettings settings;
+    std::vector<std::string> lines;
+    if (!ReadLines(path, lines))
+        return settings;
+    settings.found = true;
+
+    std::string section;
+    for (size_t i = 0; i < lines.size(); i++) {
+        std::string text = TrimText(lines[i]);
+        if (text.empty() || text[0] == ';' || text[0] == '#')
+            continue;
+        if (text[0] == '[' && text[text.size() - 1] == ']') {
+            section = LowerText(TrimText(text.substr(1, text.size() - 2)));
+            continue;
+        }
+        size_t equals = text.find('=');
+        if (equals == std::string::npos)
+            continue;
+        std::string key = LowerText(TrimText(text.substr(0, equals)));
+        std::string value = TrimText(text.substr(equals + 1));
+        if (key.empty())
+            continue;
+
+        if (section == "priority" || section == "profiles.default.priority")
+            settings.priority[key] = (int)strtol(value.c_str(), NULL, 0);
+        else if ((section == "ignoremods" || section == "profiles.default.ignoremods") && Truthy(value))
+            settings.ignored.insert(key);
+    }
+    return settings;
+}
+
+struct ModFile
+{
+    int priority;
+    std::string path;
+};
+
+bool ModFileBefore(const ModFile &a, const ModFile &b)
+{
+    if (a.priority != b.priority)
+        return a.priority < b.priority;
+    return PathBefore(a.path, b.path);
+}
+
 }  // namespace
 
 void PortModLoaderInitialise()
@@ -585,17 +671,40 @@ void PortModLoaderInitialise()
     }
     closedir(test);
 
-    std::vector<std::string> files;
-    CollectFiles(root, files);
-    std::sort(files.begin(), files.end(), PathBefore);
+    ModSettings settings = ReadModSettings(root + "/modloader.ini");
+
+    std::vector<std::string> collected;
+    CollectFiles(root, collected);
+    std::vector<ModFile> files;
+    std::set<std::string> ignoredNames;
+    for (size_t i = 0; i < collected.size(); i++) {
+        std::string rel = collected[i].substr(root.size() + 1);
+        if (rel == "modloader.ini")
+            continue;
+        std::string mod = ModNameOf(rel);
+        if (settings.ignored.count(mod)) {
+            ignoredNames.insert(mod);
+            continue;
+        }
+        ModFile file;
+        std::map<std::string, int>::const_iterator priority = settings.priority.find(mod);
+        file.priority = priority != settings.priority.end() ? priority->second : 0;
+        file.path = collected[i];
+        files.push_back(file);
+    }
+    std::sort(files.begin(), files.end(), ModFileBefore);
+
+    if (!ignoredNames.empty())
+        fprintf(stderr, "modloader: modloader.ini disables %d mod%s\n", (int)ignoredNames.size(),
+                ignoredNames.size() == 1 ? "" : "s");
 
     unsigned long long signature = 1469598103934665603ULL;
     Mix(signature, "gtasa-port-modloader-1");
 
     int plugins = 0;
     for (size_t i = 0; i < files.size(); i++) {
-        std::string rel = files[i].substr(root.size() + 1);
-        std::string name = BaseName(files[i]);
+        std::string rel = files[i].path.substr(root.size() + 1);
+        std::string name = BaseName(files[i].path);
         std::string lower = Normalise(name);
 
         if (PluginFile(lower)) {
@@ -612,19 +721,19 @@ void PortModLoaderInitialise()
                 gamePath = dataPath;
         }
         if (!gamePath.empty()) {
-            mods.byPath[gamePath] = files[i];
+            mods.byPath[gamePath] = files[i].path;
             if (MergeableFile(gamePath))
-                mods.merge[gamePath].push_back(files[i]);
+                mods.merge[gamePath].push_back(files[i].path);
         }
         // a mod's own layout isn't the game's: match the file name too, as PC
         // modloader does for the folders that don't mirror the game's
-        mods.byBase[lower] = files[i];
+        mods.byBase[lower] = files[i].path;
         if (ArchiveFile(lower))
-            mods.models[lower] = files[i];
+            mods.models[lower] = files[i].path;
 
         struct stat info;
-        if (stat(files[i].c_str(), &info) == 0) {
-            Mix(signature, files[i]);
+        if (stat(files[i].path.c_str(), &info) == 0) {
+            Mix(signature, files[i].path);
             Mix(signature, (unsigned long long)info.st_size);
             Mix(signature, (unsigned long long)info.st_mtime);
         }

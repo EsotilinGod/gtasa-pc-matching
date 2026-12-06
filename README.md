@@ -261,8 +261,9 @@ replacement mods are skipped; the renderer is OpenGL ES 2 only; there is no onli
 (`.dff`, `.txd`, `.col`, `.ipl`, `.ifp`, `.rrr` and data files) do work.
 
 The latest release is 1.0.2, the first stage of the PC Mod Loader port: data
-files such as `handling.cfg` and `gta.dat` are merged line by line, and mod
-`.img` archives are used. Its notes are in
+files such as `handling.cfg` and `gta.dat` are merged line by line, mod
+`.img` archives are used, and `modloader.ini` sets load priority and can
+disable a mod. Its notes are in
 [RELEASE-1.0.2.md](RELEASE-1.0.2.md); 1.0.1 added the folder picker
 ([RELEASE-1.0.1.md](RELEASE-1.0.1.md)), and 1.0 is in
 [RELEASE-1.0.md](RELEASE-1.0.md). The full port documentation is in
