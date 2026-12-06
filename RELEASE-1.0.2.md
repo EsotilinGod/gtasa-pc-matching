@@ -111,8 +111,8 @@ GTA-SA/modloader/Map/data/gta.dat
 GTA-SA/modloader/Map/models/new.img
 ```
 
-- Loose models and textures are packed into `models/modloader.img`, read
-  before `gta3.img`.
+- Loose models and textures (and binary `.ipl` maps) are packed into
+  `models/modloader.img`, read before `gta3.img`.
 - Flat data files are merged line by line.
 - Other files the game opens by name are opened from the mod.
 - Mod `.img` files are opened instead of the game's.

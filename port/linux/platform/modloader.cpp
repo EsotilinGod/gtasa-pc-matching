@@ -46,6 +46,31 @@ bool ArchiveFile(const std::string &name)
            extension == "ifp" || extension == "rrr";
 }
 
+// A loose .ipl can be a text map (which the game opens by name) or a binary
+// streamed map. Only the binary one belongs in the image: a text IPL packed
+// under a name the game streams would be read as binary and crash.
+bool IsBinaryIpl(const std::string &path)
+{
+    FILE *file = fopen(path.c_str(), "rb");
+    if (!file)
+        return false;
+    char magic[4] = "";
+    size_t got = fread(magic, 1, 4, file);
+    fclose(file);
+    return got == 4 && memcmp(magic, "bnry", 4) == 0;
+}
+
+// The file goes into models/modloader.img: a streamed model, texture,
+// collision, animation or binary map.
+bool Packable(const std::string &name, const std::string &path)
+{
+    if (!ArchiveFile(name))
+        return false;
+    if (name.size() >= 4 && name.compare(name.size() - 4, 4, ".ipl") == 0)
+        return IsBinaryIpl(path);
+    return true;
+}
+
 // PC code: an ASI plugin (modloader's, CLEO's, Silent's ASI Loader's) or a
 // CLEO script. arm64 Android can't run x86 Windows DLLs, so these are counted
 // and reported rather than loaded.
@@ -733,7 +758,7 @@ void PortModLoaderInitialise()
         // a mod's own layout isn't the game's: match the file name too, as PC
         // modloader does for the folders that don't mirror the game's
         mods.byBase[lower] = files[i].path;
-        if (ArchiveFile(lower))
+        if (Packable(lower, files[i].path))
             mods.models[lower] = files[i].path;
 
         struct stat info;

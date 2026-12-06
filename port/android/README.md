@@ -84,9 +84,10 @@ files are missing or incomplete, the launcher tells you before starting.
 - **Physical controllers.** A paired Bluetooth or USB controller is merged into
   the same pad 0, and the game's own Controller Setup menu works.
 - **Modloader files.** `GTA-SA/modloader/` supports one folder per PC mod:
-  loose `.dff`, `.txd`, `.col`, `.ipl`, `.ifp` and `.rrr` files are packed into
-  `models/modloader.img` and read before `gta3.img`; other files the game opens
-  by name (`.cfg`, `.dat`, `.ide`, sound banks, ...) are taken from the mod;
+  loose `.dff`, `.txd`, `.col`, `.ifp`, `.rrr` and binary `.ipl` files are
+  packed into `models/modloader.img` and read before `gta3.img`; other files
+  the game opens by name (`.cfg`, `.dat`, `.ide`, sound banks, ...) are taken
+  from the mod;
   flat data files (`gta.dat`, `handling.cfg`, `surface.dat`, ...) are merged
   line by line, so a mod can ship only the lines it changes; and an `.img` a
   mod ships is opened instead of the game's.
@@ -146,9 +147,11 @@ GTA-SA/modloader/Handling/data/handling.cfg
 
 On start the port scans the folder before the game opens anything:
 
-- every loose `.dff`, `.txd`, `.col`, `.ipl`, `.ifp` and `.rrr` is packed into
-  `models/modloader.img`, which the streaming code reads **before**
-  `gta3.img`, so a model or texture with the same name wins;
+- every loose `.dff`, `.txd`, `.col`, `.ifp`, `.rrr` and binary `.ipl` is
+  packed into `models/modloader.img`, which the streaming code reads
+  **before** `gta3.img`, so a model or texture with the same name wins. A
+  text `.ipl` is not packed (the game would read it as a binary map); it is
+  opened by name like other data files;
 - the flat data files — `gta.dat`, `default.dat`, `handling.cfg`,
   `pedstats.dat`, `surface.dat`, `surfinfo.dat`, `surfaud.dat` — are
   **merged line by line** into the game's own file, the way PC modloader's
