@@ -266,8 +266,12 @@ errors.
   vehicle: the camera jumped to the front of the car and pointed back at CJ.
   Releases now send `-32768`, the true end of the travel, so the camera stays
   behind the car.
-- **1.0 packaging.** Version `1.0` (versionCode 11), a public GitHub release,
+- **1.0 packaging.** Version `1.0` (versionCode 12), a public GitHub release,
   and this README.
+- **A launcher icon.** The APK no longer installs with Android's default icon:
+  `icon/ic_launcher.png` is drawn into the legacy, round and adaptive icon
+  resources by `tools/make-icon.py`, and the manifest points at them. Replace
+  that one file and re-run the script to use your own art.
 
 ### 0.9-build9 — the PlayStation pad
 
@@ -400,7 +404,7 @@ a different key.
 ## Reporting bugs
 
 1. Reproduce the problem and note the build shown in the launcher
-   (`Build 1.0 (11)` for this release).
+   (`Build 1.0 (12)` for this release).
 2. Open the launcher and tap **Copy log**.
 3. Send the log with a short description: phone model, Android version, what
    you were doing, and whether a mod was installed.

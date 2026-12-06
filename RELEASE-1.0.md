@@ -51,6 +51,9 @@ including what does not work.
   by name (`.cfg`, `.dat`, `.ide`, sound banks, ...) are taken from the mod.
 - **Launcher.** Resolution, fullscreen, OpenGL ES 2 driver, sound, on-screen
   controls, button size, opacity and look sensitivity are configurable.
+- **Its own icon.** The APK installs with a real launcher icon (legacy, round
+  and adaptive), generated from `port/android/icon/ic_launcher.png` by
+  `port/android/tools/make-icon.py`.
 - **Diagnostics.** `GTA-SA/port.log` mirrors stdout/stderr, and the launcher's
   **Copy log** button copies the end of it, so a freeze can be reported without
   adb.
@@ -97,7 +100,7 @@ natively for arm64. That is per-mod work, not a generic ASI loader.
 3. Open **GTA SA Port**, grant **All files access** when asked, and tap
    **PLAY**.
 4. The launcher shows the installed build. For this release it is
-   `Build 1.0 (11)`. In the game the pad shows a green `PS PAD 1.0` tag in the
+   `Build 1.0 (12)`. In the game the pad shows a green `PS PAD 1.0` tag in the
    bottom-left corner.
 
 Saves and `gta_sa.set` live in the app's private files folder, so updating the
@@ -174,7 +177,7 @@ plugins are not loaded; see above.
 `GTA-SA/port.log` mirrors the game's stdout/stderr. The launcher's **Copy log**
 button copies the last part of it. If the game freezes, send the log with:
 
-- the launcher build line (`Build 1.0 (11)`);
+- the launcher build line (`Build 1.0 (12)`);
 - phone model and Android version;
 - what you were doing;
 - whether a mod was installed.
@@ -188,7 +191,7 @@ chosen, and what the game was doing when it stopped.
 
 | Version | Highlights |
 |---|---|
-| **1.0** | PlayStation pad, vehicle camera fix, 1.0 packaging, public release |
+| **1.0** | PlayStation pad, vehicle camera fix, app icon, 1.0 packaging, public release |
 | 0.9-build9 | First PlayStation layout; trigger-release camera fix; right stick hidden in the front-end |
 | 0.8-build8 | Real Vorbis decoder; audio waits with a timeout; `port.log` |
 | 0.7-build7 | Always-on virtual joypad; right-stick camera; OpenAL sound |
