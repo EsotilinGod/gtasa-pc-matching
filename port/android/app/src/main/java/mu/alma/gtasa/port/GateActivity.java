@@ -28,6 +28,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
@@ -95,6 +96,7 @@ public class GateActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs = getSharedPreferences(LauncherSettings.PREFS, MODE_PRIVATE);
         setContentView(buildUi());
+        autoDetectGameFolder();
         updateStatus();
     }
 
@@ -193,6 +195,41 @@ public class GateActivity extends Activity {
         dirField.setHintTextColor(0xFF6B747A);
         root.addView(dirField, matchWrap());
 
+        LinearLayout folderButtons = new LinearLayout(this);
+        folderButtons.setOrientation(LinearLayout.HORIZONTAL);
+        Button chooseFolder = new Button(this);
+        chooseFolder.setText("Choose folder");
+        chooseFolder.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showFolderPicker();
+            }
+        });
+        Button findFolder = new Button(this);
+        findFolder.setText("Find automatically");
+        findFolder.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                autoDetectGameFolder();
+                updateStatus();
+            }
+        });
+        LinearLayout.LayoutParams folderButtonParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        folderButtonParams.setMargins(0, 0, dp(8), 0);
+        folderButtons.addView(chooseFolder, folderButtonParams);
+        folderButtons.addView(findFolder, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(folderButtons, matchWrap());
+
+        TextView folderNote = text(
+                "The game files can live in any folder. Pick the one that contains models/ "
+                        + "and data/ \u2014 for example Download/GTA San Andreas. The default is "
+                        + LauncherSettings.DEFAULT_DIR + ".",
+                12, 0xFF7D878D, false);
+        folderNote.setPadding(0, dp(2), 0, dp(4));
+        root.addView(folderNote);
+
         // display
         addSection(root, "DISPLAY");
         buildResolutions();
@@ -269,10 +306,11 @@ public class GateActivity extends Activity {
         root.addView(play, playParams);
 
         TextView footer = text(
-                "Controls: left stick moves, drag the rest of the screen to look, "
-                        + "the buttons are fire, aim, jump, sprint, enter/exit (USE), "
-                        + "select (OK), camera, weapon change and the pause menu. "
-                        + "In a vehicle jump becomes the horn and sprint the handbrake.",
+                "Controls: left stick moves, the right stick turns the camera, Cross fires or "
+                        + "accelerates, Square sprints or brakes, Triangle jumps or pulls the "
+                        + "handbrake, Circle enters or exits a vehicle. L1/L2 and R1/R2 are the "
+                        + "shoulders, Start pauses and Select changes the camera. A paired "
+                        + "controller works too.",
                 12, 0xFF737D83, false);
         footer.setPadding(0, dp(14), 0, 0);
         root.addView(footer);
@@ -630,14 +668,20 @@ public class GateActivity extends Activity {
         dialog = new AlertDialog.Builder(this)
                 .setTitle("Game files needed")
                 .setMessage("GTA SA Port does not include the game.\n\n"
-                        + "Copy your own GTA San Andreas PC v1.0 files into:\n\n"
+                        + "Copy your own GTA San Andreas PC v1.0 files into any folder you like, "
+                        + "then point the port at it. The default is:\n\n"
                         + dir.getAbsolutePath()
                         + "\n\nThe folder must contain models/, data/, audio/, anim/, text/ and movies/ "
                         + "(at least models/gta3.img and data/gta.dat).\n\n"
-                        + "Use a USB cable from a PC or a file manager, then tap Recheck.")
+                        + "Use a USB cable from a PC or a file manager to copy them, then tap Recheck. "
+                        + "If you already put them somewhere else, tap Choose folder.")
                 .setPositiveButton("Recheck", (d, w) -> {
                     dialog = null;
                     updateStatus();
+                })
+                .setNeutralButton("Choose folder", (d, w) -> {
+                    dialog = null;
+                    showFolderPicker();
                 })
                 .setNegativeButton("Close", (d, w) -> dialog = null)
                 .setCancelable(true)
@@ -648,6 +692,239 @@ public class GateActivity extends Activity {
         if (dialog != null) {
             dialog.dismiss();
             dialog = null;
+        }
+    }
+
+    // ---- choosing the game folder ----------------------------------------
+
+    /** Where the picker opens: the current folder, its nearest existing parent, or storage. */
+    private File pickerStart() {
+        File dir = currentDir();
+        while (dir != null && !dir.isDirectory())
+            dir = dir.getParentFile();
+        if (dir == null)
+            dir = Environment.getExternalStorageDirectory();
+        return dir;
+    }
+
+    private void showFolderPicker() {
+        dismissDialog();
+        new FolderPicker().show(pickerStart());
+    }
+
+    /**
+     * The game folder if it is already somewhere obvious, so a player who
+     * extracted the files into Download or made "GTA San Andreas" does not have
+     * to type the path. Looks at the usual names first, then one level deep.
+     */
+    private File findGameFolder() {
+        File ext = Environment.getExternalStorageDirectory();
+        String[] names = {"GTA-SA", "GTA SA", "GTA San Andreas", "GTASA", "gta-sa",
+                "gta sa", "GTA_SA", "San Andreas", "GTA", "gtasa"};
+        List<File> candidates = new ArrayList<File>();
+        candidates.add(ext);
+        for (String name : names)
+            candidates.add(new File(ext, name));
+        for (String parent : new String[]{"Download", "Documents", "Games", "GTA"}) {
+            File dir = new File(ext, parent);
+            candidates.add(dir);
+            for (String name : names)
+                candidates.add(new File(dir, name));
+        }
+        for (File dir : candidates) {
+            if (dir.isDirectory() && gameFilesPresent(dir))
+                return dir;
+        }
+        int[] budget = {300};
+        for (String parent : new String[]{"", "Download", "Documents"}) {
+            File found = scanForGameFolder(parent.isEmpty() ? ext : new File(ext, parent), 1, budget);
+            if (found != null)
+                return found;
+        }
+        return null;
+    }
+
+    private static boolean skipWhenScanning(String name) {
+        return name.startsWith(".") || name.equals("Android") || name.equals("DCIM")
+                || name.equals("Music") || name.equals("Movies") || name.equals("Pictures")
+                || name.equals("Podcasts") || name.equals("Ringtones") || name.equals("Alarms")
+                || name.equals("Notifications") || name.equals("Recordings");
+    }
+
+    private File scanForGameFolder(File dir, int depth, int[] budget) {
+        File[] entries = dir.listFiles();
+        if (entries == null)
+            return null;
+        for (File entry : entries) {
+            if (budget[0]-- <= 0)
+                return null;
+            String name = entry.getName();
+            if (!entry.isDirectory() || skipWhenScanning(name))
+                continue;
+            if (gameFilesPresent(entry))
+                return entry;
+            if (depth > 0) {
+                File found = scanForGameFolder(entry, depth - 1, budget);
+                if (found != null)
+                    return found;
+            }
+        }
+        return null;
+    }
+
+    /** Prefills the field when the saved folder is wrong but the files are somewhere obvious. */
+    private void autoDetectGameFolder() {
+        if (dirField == null || gameFilesPresent(currentDir()))
+            return;
+        File found = findGameFolder();
+        if (found == null || found.getAbsolutePath().equals(currentDir().getAbsolutePath()))
+            return;
+        dirField.setText(found.getAbsolutePath());
+        Toast.makeText(this, "Found the game files in " + found.getAbsolutePath(),
+                Toast.LENGTH_LONG).show();
+    }
+
+    /** A simple in-app folder browser, so nobody has to type a path by hand. */
+    private final class FolderPicker {
+        private final File[] dir = new File[1];
+        private final List<File> children = new ArrayList<File>();
+        private TextView pathView;
+        private TextView stateView;
+        private ArrayAdapter<String> adapter;
+
+        void show(File start) {
+            dir[0] = start;
+
+            LinearLayout layout = new LinearLayout(GateActivity.this);
+            layout.setOrientation(LinearLayout.VERTICAL);
+            layout.setPadding(dp(20), dp(10), dp(20), dp(0));
+
+            pathView = text("", 14, 0xFFE8ECEE, true);
+            stateView = text("", 12, 0xFF9AA4AA, false);
+            stateView.setPadding(0, dp(2), 0, dp(8));
+
+            LinearLayout nav = new LinearLayout(GateActivity.this);
+            nav.setOrientation(LinearLayout.HORIZONTAL);
+            Button up = new Button(GateActivity.this);
+            up.setText("Up");
+            up.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    File parent = dir[0].getParentFile();
+                    if (parent != null) {
+                        dir[0] = parent;
+                        refresh();
+                    }
+                }
+            });
+            Button newFolder = new Button(GateActivity.this);
+            newFolder.setText("New folder");
+            newFolder.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    newFolderDialog();
+                }
+            });
+            LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            half.setMargins(0, 0, dp(8), 0);
+            nav.addView(up, half);
+            nav.addView(newFolder, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            adapter = new ArrayAdapter<String>(GateActivity.this,
+                    android.R.layout.simple_list_item_1);
+            ListView list = new ListView(GateActivity.this);
+            list.setAdapter(adapter);
+            list.setOnItemClickListener((parent, view, position, id) -> {
+                if (position >= 0 && position < children.size()) {
+                    dir[0] = children.get(position);
+                    refresh();
+                }
+            });
+
+            layout.addView(pathView, matchWrap());
+            layout.addView(stateView, matchWrap());
+            layout.addView(nav, matchWrap());
+            layout.addView(list, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(250)));
+
+            dialog = new AlertDialog.Builder(GateActivity.this)
+                    .setTitle("Choose the game folder")
+                    .setView(layout)
+                    .setPositiveButton("Use this folder", (d, w) -> {
+                        dialog = null;
+                        dirField.setText(dir[0].getAbsolutePath());
+                        updateStatus();
+                    })
+                    .setNegativeButton("Cancel", (d, w) -> dialog = null)
+                    .setCancelable(true)
+                    .create();
+            dialog.show();
+            refresh();
+        }
+
+        void refresh() {
+            pathView.setText(dir[0].getAbsolutePath());
+            boolean valid = gameFilesPresent(dir[0]);
+            stateView.setText(valid
+                    ? "Game files found here \u2713"
+                    : "No models/gta3.img and data/gta.dat here yet");
+            stateView.setTextColor(valid ? 0xFF9BE59B : 0xFF9AA4AA);
+
+            children.clear();
+            adapter.clear();
+            File[] entries = dir[0].listFiles();
+            if (entries == null) {
+                adapter.add("Cannot read this folder \u2014 grant storage access first");
+                adapter.notifyDataSetChanged();
+                return;
+            }
+            List<File> dirs = new ArrayList<File>();
+            for (File entry : entries) {
+                if (entry.isDirectory() && !entry.getName().startsWith("."))
+                    dirs.add(entry);
+            }
+            Collections.sort(dirs, new Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return a.getName().compareToIgnoreCase(b.getName());
+                }
+            });
+            if (dirs.size() > 300)
+                dirs = dirs.subList(0, 300);
+            children.addAll(dirs);
+            for (File d : children) {
+                adapter.add(d.getName()
+                        + (gameFilesPresent(d) ? "    \u2713 game files" : ""));
+            }
+            adapter.notifyDataSetChanged();
+        }
+
+        void newFolderDialog() {
+            final EditText input = new EditText(GateActivity.this);
+            input.setSingleLine(true);
+            input.setHint("Folder name, e.g. GTA-SA");
+            new AlertDialog.Builder(GateActivity.this)
+                    .setTitle("New folder in " + dir[0].getName())
+                    .setView(input)
+                    .setPositiveButton("Create", (d, w) -> {
+                        String name = input.getText().toString().trim();
+                        if (name.isEmpty())
+                            return;
+                        File created = new File(dir[0], name);
+                        if (created.isDirectory() || created.mkdir()) {
+                            dir[0] = created;
+                            refresh();
+                        } else {
+                            Toast.makeText(GateActivity.this,
+                                    "Could not create the folder here. Grant storage access "
+                                            + "or pick another place.",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
         }
     }
 

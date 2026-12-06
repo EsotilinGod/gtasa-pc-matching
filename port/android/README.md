@@ -1,4 +1,4 @@
-# GTA SA Port 1.0 — native Android arm64
+# GTA SA Port — native Android arm64
 
 A native Android port of the PC **GTA San Andreas 1.0** decompilation
 (`Yexclsv25/gtasa-pc-matching`). The APK contains **no game assets**: you
@@ -40,16 +40,19 @@ including what does *not* work.
 
 ## Quick start
 
-1. Install `GTA-SA-Port-1.0.apk` on an **arm64-v8a** phone running **Android
-   7.0 (API 24) or newer**.
-2. Copy your own **PC GTA San Andreas 1.0** folder to:
+1. Install `GTA-SA-Port-1.0.1.apk` on an **arm64-v8a** phone running
+   **Android 7.0 (API 24) or newer**.
+2. Copy your own **PC GTA San Andreas 1.0** folder anywhere you like. The
+   default is:
 
    ```
    /storage/emulated/0/GTA-SA/
    ```
 
    It must contain at least `models/`, `data/`, `audio/`, `anim/`, `text/` and
-   `movies/`, with `models/gta3.img` and `data/gta.dat` present.
+   `movies/`, with `models/gta3.img` and `data/gta.dat` present. If you put it
+   somewhere else, use the launcher's **Choose folder** button (or **Find
+   automatically**); you do not have to create a folder called `GTA-SA`.
 3. Open **GTA SA Port**, grant **All files access** when asked, and tap
    **PLAY**.
 4. The launcher writes its settings to the app's private files folder. Saves
@@ -190,7 +193,7 @@ CLEO scripts have the same problem.
 
 | Setting | What it does |
 |---|---|
-| Game folder | Where the PC game files live. Default `/storage/emulated/0/GTA-SA`. |
+| Game folder | Where the PC game files live. Default `/storage/emulated/0/GTA-SA`; **Choose folder** browses to any other folder, **Find automatically** looks for `models/gta3.img` in the usual places. |
 | Resolution | Native or a standard PC/phone size. Native is the default. |
 | Fullscreen | Hide the system bars and use the whole display. |
 | Driver | OpenGL ES 2 (system driver). Vulkan is not compiled in. |
@@ -250,6 +253,22 @@ errors.
 ---
 
 ## Release history
+
+### 1.0.1 — the game files can live anywhere
+
+- **A folder picker in the launcher.** People were stuck on "make a folder
+  called GTA-SA". **Choose folder** opens an in-app browser: Up, New folder,
+  a list of subfolders, and a line that says whether the current folder has
+  `models/gta3.img` and `data/gta.dat`. **Use this folder** points the port at
+  it. The typed path field still works.
+- **Automatic detection.** On start, if the saved folder is wrong, the launcher
+  looks in the usual places — `GTA-SA`, `GTA San Andreas`, `Download/...`,
+  `Documents/...` and one level inside them — and pre-fills the field when it
+  finds the game files. There is also a **Find automatically** button.
+- **A clearer "game files needed" dialog.** It explains that the files can be
+  anywhere and offers **Choose folder** directly.
+- Version `1.0.1` (versionCode 13). The PlayStation pad, sound, modloader and
+  icon from 1.0 are unchanged.
 
 ### 1.0 — the release build
 

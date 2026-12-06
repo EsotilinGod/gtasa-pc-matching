@@ -260,8 +260,10 @@ no game assets.
 replacement mods are skipped; the renderer is OpenGL ES 2 only; there is no online multiplayer. Loose-file mods
 (`.dff`, `.txd`, `.col`, `.ipl`, `.ifp`, `.rrr` and data files) do work.
 
-The 1.0 release, its APK and the full notes are in [RELEASE-1.0.md](RELEASE-1.0.md) and
-[port/android/README.md](port/android/README.md); CI builds the APK from
+The latest release is 1.0.1, which adds a folder picker so the game files can
+live anywhere. Its notes are in [RELEASE-1.0.1.md](RELEASE-1.0.1.md), the 1.0
+notes in [RELEASE-1.0.md](RELEASE-1.0.md), and the full port documentation in
+[port/android/README.md](port/android/README.md). CI builds the APK from
 `.github/workflows/android.yml`.
 
 ## Modding: the symbols file
