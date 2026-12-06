@@ -30,7 +30,7 @@
 /* Bumped with build.gradle's versionName: the launcher shows the same string, so a
  * report can tell a new build from an old one at a glance. */
 #ifndef PORT_VERSION
-#define PORT_VERSION "1.0.2"
+#define PORT_VERSION "1.0.3"
 #endif
 
 /* The folder the player copies the PC game into (GateActivity checks it too). */
@@ -43,6 +43,32 @@ extern int gtasa_main(int argc, char **argv);
  * buttons, so the game runs in its console mode without a physical controller. */
 extern void PortVirtualPadAxis(int axis, int value);
 extern void PortVirtualPadButton(int button, int down);
+
+/* Mission retry/skip (platform/mission_tools.cpp). The failure dialog calls these. */
+extern void PortMissionRetry(void);
+extern void PortMissionSkip(void);
+extern void PortMissionDismissPrompt(void);
+
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeMissionRetry(JNIEnv *env, jclass clazz)
+{
+    (void)env;
+    (void)clazz;
+    PortMissionRetry();
+}
+
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeMissionSkip(JNIEnv *env, jclass clazz)
+{
+    (void)env;
+    (void)clazz;
+    PortMissionSkip();
+}
+
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeMissionDismiss(JNIEnv *env, jclass clazz)
+{
+    (void)env;
+    (void)clazz;
+    PortMissionDismissPrompt();
+}
 
 JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_TouchControlsView_nativePadAxis(JNIEnv *env, jclass clazz, jint axis,
                                                                                jint value)

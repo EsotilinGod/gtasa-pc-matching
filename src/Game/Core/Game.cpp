@@ -13,6 +13,10 @@
 #include "World.h"
 #include "localisation.h"
 #include "player.h"
+
+#if defined(GTA_PORT)
+extern "C" void PortMissionTick(void);  // port/linux/platform/mission_tools.cpp
+#endif
 #include "../Audio/AudioEngine.h"
 #include "../Animation/CutsceneMgr.h"
 #include "../Collision/ColModel.h"
@@ -644,6 +648,11 @@ void CGame::Process()
         {
             CGameLogic::Update();
             CGangWars::Update();
+#if defined(GTA_PORT)
+            // after the scripts and the game logic: the mission retry's teleport
+            // and the failure dialog
+            PortMissionTick();
+#endif
         }
 
         CConversations::Update();

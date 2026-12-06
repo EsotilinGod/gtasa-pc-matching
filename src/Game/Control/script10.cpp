@@ -1,6 +1,9 @@
 #include "../Objects/CutsceneObject.h"
 #include "../Vehicles/Automobile.h"
 #include <stdlib.h>
+#if defined(GTA_PORT)
+extern "C" int PortMissionSkipKeyPressed(int key, int isMissionScript);  // port/linux/platform/mission_tools.cpp
+#endif
 // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's MIN_HORIZONTAL_ACCEL first
 #include <string.h>
 #include "script.h"
@@ -1167,6 +1170,11 @@ Int8 CRunningScript::ProcessCommands1800To1899(Int32 CurrCommand)
         CollectParameters(1);
         // PC has no script bypass cheat here, as Android has
         LatestCmpFlagResult = FALSE;
+#if defined(GTA_PORT)
+        if (PortMissionSkipKeyPressed(ScriptParams[0], IsThisAMissionScript))
+            LatestCmpFlagResult = TRUE;
+        else
+#endif
         if (PS2Keyboard.GetKeyDown(ScriptParams[0], KEYBOARD_MODE_LEVELS, "Used in script"))
             LatestCmpFlagResult = TRUE;
         UpdateCompareFlag(LatestCmpFlagResult);
@@ -1174,6 +1182,11 @@ Int8 CRunningScript::ProcessCommands1800To1899(Int32 CurrCommand)
     case COMMAND_IS_PS2_KEYBOARD_KEY_JUST_PRESSED:
         CollectParameters(1);
         LatestCmpFlagResult = FALSE;
+#if defined(GTA_PORT)
+        if (PortMissionSkipKeyPressed(ScriptParams[0], IsThisAMissionScript))
+            LatestCmpFlagResult = TRUE;
+        else
+#endif
         if (PS2Keyboard.GetKeyJustDown(ScriptParams[0], KEYBOARD_MODE_LEVELS, "Used in script"))
             LatestCmpFlagResult = TRUE;
         UpdateCompareFlag(LatestCmpFlagResult);

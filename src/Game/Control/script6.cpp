@@ -1,6 +1,10 @@
 #include "script.h"
 #include "commands.h"
 #include "../Peds/PedType.h"
+
+#if defined(GTA_PORT)
+extern "C" void PortMissionRecordLaunch(int missionIndex);  // port/linux/platform/mission_tools.cpp
+#endif
 #include "../Core/ModelIds.h"
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (84ade0-84ae80, #383)
 #include "../Core/Camera.h"
@@ -267,6 +271,10 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand)
                 return 0;
             ScriptParams[0] = 65535 - ScriptParams[0];
         }
+
+#if defined(GTA_PORT)
+        PortMissionRecordLaunch(ScriptParams[0]);
+#endif
 
         CTimer::Suspend();
 

@@ -34,6 +34,11 @@
 #include "../Vehicles/cargen.h"
 #include "../Weapons/WeaponInfo.h"
 #include <string.h>
+
+#if defined(GTA_PORT)
+extern "C" void PortMissionNoteMarker(void);  // port/linux/platform/mission_tools.cpp
+#endif
+
 // the heading commands go through Maths.h's DEGTORAD and RADTODEG: libGTASA's rows 1975:31, 2036:25 and 2096:21 put
 // the multiply and the divide in one column, and RADTODEG's multiply sits at the macro's column at 1994:15 and 2052:15
 // (its divide is in a merged tail) (was written out, `x * PI / 180.0f` and `x * 180.0f / PI`)
@@ -593,7 +598,13 @@ Int8 CRunningScript::ProcessCommands400To499(Int32 CurrCommand)
         if (ScriptParams[1])
             pPlayer->MakePlayerSafe(false, 10.0f);
         else
+        {
+            // the mission intro turns the controls off while the player is still
+            // on the marker: keep that spot for the port's mission retry
+            if (ScriptParams[0] == CWorld::PlayerInFocus)
+                PortMissionNoteMarker();
             pPlayer->MakePlayerSafe(true, 10.0f);
+        }
         return 0;
     case COMMAND_FORCE_WEATHER:
         CollectParameters(1);
