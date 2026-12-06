@@ -18,16 +18,20 @@ Andreas 1.0 folder.
 ### Data-file merging
 
 PC mods often ship only the lines they change: one car in `handling.cfg`, one
-`IMG` line in `gta.dat`, one weapon in `weapon.dat`. Replacing the whole file
-would lose the game's other lines. The port now merges the mod's lines into
-the game's file, the way PC modloader does:
+`IMG` line in `gta.dat`, one surface in `surface.dat`. Replacing the whole
+file would lose the game's other lines. The port now merges the mod's lines
+into the game's file, the way PC modloader does:
 
 - `gta.dat` and `default.dat` — lines are appended if they are not already
   there;
-- `handling.cfg`, `carmods.dat`, `weapon.dat`, `melee.dat`, `object.dat`,
-  `pedstats.dat`, `surface.dat`, `surfinfo.dat`, `surfaud.dat` — a mod line
-  replaces the game line with the same first token (the vehicle, weapon or
-  surface name); new lines are appended.
+- `handling.cfg`, `pedstats.dat`, `surface.dat`, `surfinfo.dat`,
+  `surfaud.dat` — a mod line replaces the game line with the same first token
+  (the vehicle or surface name); new lines are appended.
+
+Files with multi-line or sectioned entries — `weapon.dat`, `melee.dat`,
+`carmods.dat`, `object.dat`, `fistfite.dat` — are still replaced whole: a
+line-by-line merge would mangle their entries, and mods that change them ship
+the complete file.
 
 The merged copies are written to `models/modloader_data/` and the game is
 handed those. A mod that puts `handling.cfg` at its own root (instead of

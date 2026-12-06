@@ -419,14 +419,19 @@ std::string LineKey(const std::string &line)
 
 // The flat data files whose lines are independent, so a mod's lines can be
 // merged into the game's. Everything else is a whole-file replacement.
+//
+// Only files whose lines are independent are merged: one line per entry, no
+// section headers, no end-of-file marker. weapon.dat, melee.dat, carmods.dat,
+// object.dat and fistfite.dat have multi-line or sectioned entries, so a
+// line-by-line merge would mangle them; a mod that changes them ships the
+// whole file, and the whole-file override already handles that.
 bool MergeableFile(const std::string &gamePath)
 {
     if (gamePath.compare(0, 5, "data/") != 0)
         return false;
     static const char *const names[] = {
-        "gta.dat", "default.dat", "handling.cfg", "carmods.dat", "weapon.dat",
-        "melee.dat", "object.dat", "pedstats.dat", "surface.dat", "surfinfo.dat",
-        "surfaud.dat",
+        "gta.dat", "default.dat", "handling.cfg", "pedstats.dat", "surface.dat",
+        "surfinfo.dat", "surfaud.dat",
     };
     std::string base = BaseName(gamePath);
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)

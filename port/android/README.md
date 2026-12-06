@@ -87,7 +87,7 @@ files are missing or incomplete, the launcher tells you before starting.
   loose `.dff`, `.txd`, `.col`, `.ipl`, `.ifp` and `.rrr` files are packed into
   `models/modloader.img` and read before `gta3.img`; other files the game opens
   by name (`.cfg`, `.dat`, `.ide`, sound banks, ...) are taken from the mod;
-  flat data files (`gta.dat`, `handling.cfg`, `weapon.dat`, ...) are merged
+  flat data files (`gta.dat`, `handling.cfg`, `surface.dat`, ...) are merged
   line by line, so a mod can ship only the lines it changes; and an `.img` a
   mod ships is opened instead of the game's.
 - **Launcher.** Resolution, fullscreen, OpenGL ES 2 driver, sound, on-screen
@@ -150,12 +150,14 @@ On start the port scans the folder before the game opens anything:
   `models/modloader.img`, which the streaming code reads **before**
   `gta3.img`, so a model or texture with the same name wins;
 - the flat data files — `gta.dat`, `default.dat`, `handling.cfg`,
-  `carmods.dat`, `weapon.dat`, `melee.dat`, `object.dat`, `pedstats.dat`,
-  `surface.dat`, `surfinfo.dat`, `surfaud.dat` — are **merged line by line**
-  into the game's own file, the way PC modloader's `std.data` does. A mod can
-  ship only the lines it changes: one `INFERNUS` line in `handling.cfg`, one
-  `IMG` line in `gta.dat`, one weapon. The merged copies go in
-  `models/modloader_data/`, and the game is handed those instead;
+  `pedstats.dat`, `surface.dat`, `surfinfo.dat`, `surfaud.dat` — are
+  **merged line by line** into the game's own file, the way PC modloader's
+  `std.data` does. A mod can ship only the lines it changes: one `INFERNUS`
+  line in `handling.cfg`, one `IMG` line in `gta.dat`, one surface. The merged
+  copies go in `models/modloader_data/`, and the game is handed those
+  instead. Files with multi-line or sectioned entries (`weapon.dat`,
+  `melee.dat`, `carmods.dat`, `object.dat`, `fistfite.dat`) are replaced
+  whole, not merged;
 - any other file the game opens by name (`.cfg`, `.dat`, `.ide`, `.ipl`, sound
   banks, ...) is opened from the mod instead, whether the mod mirrors the
   game's folders or only contains the file name;
@@ -296,11 +298,12 @@ errors.
 ### 1.0.2 — the modloader port, stage 1
 
 - **Data-file merging.** `gta.dat`, `default.dat`, `handling.cfg`,
-  `carmods.dat`, `weapon.dat`, `melee.dat`, `object.dat`, `pedstats.dat`,
-  `surface.dat`, `surfinfo.dat` and `surfaud.dat` are merged line by line into
-  the game's own file, as PC modloader's `std.data` does. A mod can ship only
-  the lines it changes; the merged copy is written to
-  `models/modloader_data/` and handed to the game.
+  `pedstats.dat`, `surface.dat`, `surfinfo.dat` and `surfaud.dat` are merged
+  line by line into the game's own file, as PC modloader's `std.data` does. A
+  mod can ship only the lines it changes; the merged copy is written to
+  `models/modloader_data/` and handed to the game. Files with multi-line or
+  sectioned entries (`weapon.dat`, `melee.dat`, `carmods.dat`, `object.dat`,
+  `fistfite.dat`) are replaced whole, not merged.
 - **Mod `.img` archives.** An `.img` a mod ships is opened instead of the
   game's, including a whole replacement `gta3.img`, which is PC modloader's
   `std.img` behaviour. The CD stream asks the modloader first.
