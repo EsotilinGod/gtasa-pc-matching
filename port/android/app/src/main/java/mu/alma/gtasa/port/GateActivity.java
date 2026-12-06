@@ -210,7 +210,11 @@ public class GateActivity extends Activity {
         findFolder.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                autoDetectGameFolder();
+                if (!autoDetectGameFolder())
+                    Toast.makeText(GateActivity.this,
+                            "No game folder found. Tap Choose folder and pick the folder "
+                                    + "that contains models/ and data/.",
+                            Toast.LENGTH_LONG).show();
                 updateStatus();
             }
         });
@@ -773,15 +777,18 @@ public class GateActivity extends Activity {
     }
 
     /** Prefills the field when the saved folder is wrong but the files are somewhere obvious. */
-    private void autoDetectGameFolder() {
-        if (dirField == null || gameFilesPresent(currentDir()))
-            return;
+    private boolean autoDetectGameFolder() {
+        if (dirField == null)
+            return false;
+        if (gameFilesPresent(currentDir()))
+            return true;
         File found = findGameFolder();
-        if (found == null || found.getAbsolutePath().equals(currentDir().getAbsolutePath()))
-            return;
+        if (found == null)
+            return false;
         dirField.setText(found.getAbsolutePath());
         Toast.makeText(this, "Found the game files in " + found.getAbsolutePath(),
                 Toast.LENGTH_LONG).show();
+        return true;
     }
 
     /** A simple in-app folder browser, so nobody has to type a path by hand. */
