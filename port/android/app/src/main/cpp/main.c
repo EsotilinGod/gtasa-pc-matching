@@ -30,7 +30,7 @@
 /* Bumped with build.gradle's versionName: the launcher shows the same string, so a
  * report can tell a new build from an old one at a glance. */
 #ifndef PORT_VERSION
-#define PORT_VERSION "0.8-build8"
+#define PORT_VERSION "0.9-build9"
 #endif
 
 /* The folder the player copies the PC game into (GateActivity checks it too). */

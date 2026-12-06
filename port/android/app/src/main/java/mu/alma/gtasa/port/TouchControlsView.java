@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -15,7 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The on-screen console pad, drawn over SDL's surface.
+ * The on-screen PlayStation pad, drawn over SDL's surface.
  *
  * The port attaches a virtual SDL game controller at start ("Phone Controls"), so GTA San
  * Andreas runs in its console (joypad) mode even with no controller in the phone. This view
@@ -25,20 +27,22 @@ import java.util.List;
  *    the thumb is, so a small push walks and a full push sprints),
  *  - the right stick is the pad's right stick: the camera turns while it is held off centre,
  *    exactly as on a PlayStation,
- *  - the face buttons are Cross (fire / accelerate), Square (sprint / brake), Triangle
- *    (jump / handbrake) and Circle (enter / exit a vehicle),
- *  - the shoulders and triggers are the pad's: L2/R2 cycle weapons on foot and look left/right
- *    in a vehicle, R1 aims or pulls the handbrake,
- *  - Start pauses, Select changes the camera, pressing the left stick ducks or sounds the horn.
+ *  - the face buttons are the PlayStation diamond: Triangle (jump / handbrake), Circle
+ *    (enter / exit a vehicle), Cross (fire / accelerate) and Square (sprint / brake),
+ *  - L1/R1 and L2/R2 sit where a DualShock's shoulders do: L2/R2 cycle weapons on foot and
+ *    look left/right in a vehicle, R1 aims or pulls the handbrake, L1 answers the phone or
+ *    fires the alternate weapon,
+ *  - Start pauses, Select changes the camera, L3 ducks or sounds the horn, R3 looks behind.
  *
  * The game's own Controller Setup menu therefore works, and the pad changes only its labels
  * between foot and vehicle. In a menu the overlay sends the arrow keys and Enter/Escape that
  * the PC front-end already understands, so navigation is the same as before.
  *
- * The pad follows the game: on foot it shows jump and sprint, in a vehicle brake and
- * accelerate, and in a menu the mouse-side buttons disappear so a stray tap can't click an
- * entry. A new touch, a lost pointer, the activity pausing, losing focus or being hidden all
- * release every button and centre every stick, so a missed ACTION_UP can't leave CJ walking.
+ * The pad follows the game: in a vehicle Cross accelerates, Square brakes, Triangle pulls the
+ * handbrake, Circle exits and R1 is the handbrake, while L2/R2 look sideways. In a menu the
+ * shoulder and stick buttons disappear so a stray tap can't press a game control. A new
+ * touch, a lost pointer, the activity pausing, losing focus or being hidden all release every
+ * button and centre every stick, so a missed ACTION_UP can't leave CJ walking.
  */
 public class TouchControlsView extends View {
 
@@ -48,13 +52,24 @@ public class TouchControlsView extends View {
 
     // SDL_GameControllerButton: the buttons a game controller has
     private static final int PAD_A = 0, PAD_B = 1, PAD_X = 2, PAD_Y = 3;
-    private static final int PAD_BACK = 4, PAD_START = 6, PAD_LEFT_STICK = 7;
-    private static final int PAD_RIGHT_SHOULDER = 10;
+    private static final int PAD_BACK = 4, PAD_START = 6, PAD_LEFT_STICK = 7, PAD_RIGHT_STICK = 8;
+    private static final int PAD_LEFT_SHOULDER = 9, PAD_RIGHT_SHOULDER = 10;
+
+    // SDL's virtual pad keeps a released trigger at the bottom of its travel (-32768); 0 is
+    // the middle. The game treats the middle of the travel as a press, and both triggers
+    // held at once mean "look behind" in a vehicle, so a release must go all the way down.
+    private static final int TRIGGER_RELEASED = -32768;
+    private static final int TRIGGER_PRESSED = 32767;
+
+    // the PlayStation symbols drawn inside the face buttons
+    private static final int SYMBOL_NONE = 0, SYMBOL_TRIANGLE = 1, SYMBOL_CIRCLE = 2,
+            SYMBOL_CROSS = 3, SYMBOL_SQUARE = 4;
 
     // what the game's default pad configuration makes of each (ControllerConfig.cpp's
     // InitDefaultControlConfigJoyPad): Cross fires, Square sprints/accelerates, Triangle
     // jumps/brakes, Circle enters and exits, R1 aims/handbrakes, L2 and R2 cycle weapons and
-    // look left and right, Select changes the camera, Start pauses, L3 ducks/honks.
+    // look left and right, Select changes the camera, Start pauses, L3 ducks/honks and R3
+    // looks behind.
     private static final float STICK_DEAD = 0.30f;   // the game's own pad dead zone
     private static final float LOOK_DEAD = 0.26f;
     private static final float MENU_ON = 0.34f;
@@ -76,6 +91,8 @@ public class TouchControlsView extends View {
         final int triggerAxis;     // -1 for a button
         final int menuKey;         // 0: not used in the front-end
         final float nx, ny, nr;    // position and radius, as fractions of the screen
+        final int symbol;          // a PlayStation face symbol, or SYMBOL_NONE
+        final boolean pill;        // shoulders and Start/Select are rounded bars
 
         boolean showInVehicle = true;
         boolean showOnFoot = true;
@@ -86,7 +103,8 @@ public class TouchControlsView extends View {
         int pointerId = -1;
         boolean pressed;
 
-        Control(String label, int padButton, int triggerAxis, int menuKey, float nx, float ny, float nr) {
+        Control(String label, int padButton, int triggerAxis, int menuKey, float nx, float ny, float nr,
+                int symbol, boolean pill) {
             this.label = label;
             this.padButton = padButton;
             this.triggerAxis = triggerAxis;
@@ -94,6 +112,8 @@ public class TouchControlsView extends View {
             this.nx = nx;
             this.ny = ny;
             this.nr = nr;
+            this.symbol = symbol;
+            this.pill = pill;
         }
 
         boolean visible(boolean inVehicle, boolean frontend) {
@@ -113,6 +133,9 @@ public class TouchControlsView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint symbolPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path symbolPath = new Path();
+    private final RectF pillRect = new RectF();
 
     // the left stick: it appears where the thumb lands, inside the screen
     private float stickX, stickY, stickRadius, knobX, knobY;
@@ -122,16 +145,18 @@ public class TouchControlsView extends View {
     private int leftAxisX, leftAxisY;
     private final boolean[] directionHeld = new boolean[4];
 
-    // the right stick: a floating stick in the look half of the screen
-    private float lookX, lookY, lookRadius, lookKnobX, lookKnobY;
+    // the right stick: a fixed PlayStation stick in the look half of the screen
+    private float lookHomeX, lookHomeY, lookRadius, lookKnobX, lookKnobY;
     private int lookPointer = -1;
     private int rightAxisX, rightAxisY;
+
+    private int leftTrigger = TRIGGER_RELEASED, rightTrigger = TRIGGER_RELEASED;
 
     private boolean inVehicle;
     private boolean frontend;
 
     /** Drawn on the overlay so a screenshot tells this build from an older one. */
-    private static final String BUILD_TAG = "CONSOLE PAD 0.8";
+    private static final String BUILD_TAG = "PS PAD 0.9";
 
     public TouchControlsView(Context context, float scale, float opacity, float lookSensitivity) {
         super(context);
@@ -142,37 +167,44 @@ public class TouchControlsView extends View {
         setClickable(true);
         setFocusable(false);
 
-        // face buttons, bottom right, in the pad's diamond
-        Control fire = add("FIRE", PAD_A, -1, KeyEvent.KEYCODE_ENTER, 0.880f, 0.760f, 0.088f);
-        fire.showInMenu = true;
-        fire.menuLabel = "OK";
-        Control sprint = add("SPRINT", PAD_X, -1, 0, 0.765f, 0.845f, 0.062f);
-        Control jump = add("JUMP", PAD_Y, -1, 0, 0.765f, 0.675f, 0.062f);
-        Control enter = add("ENTER", PAD_B, -1, KeyEvent.KEYCODE_ESCAPE, 0.655f, 0.760f, 0.058f);
-        enter.showInMenu = true;
-        enter.menuLabel = "BACK";
+        // the face buttons, bottom right, in the PlayStation diamond. Their position is set in
+        // onSizeChanged so the four stay an even diamond on every screen shape.
+        Control cross = add("CROSS", PAD_A, -1, KeyEvent.KEYCODE_ENTER, 0f, 0f, 0.057f,
+                SYMBOL_CROSS, false);
+        cross.showInMenu = true;
+        cross.menuLabel = "OK";
+        Control circle = add("CIRCLE", PAD_B, -1, KeyEvent.KEYCODE_ESCAPE, 0f, 0f, 0.057f,
+                SYMBOL_CIRCLE, false);
+        circle.showInMenu = true;
+        circle.menuLabel = "BACK";
+        add("SQUARE", PAD_X, -1, 0, 0f, 0f, 0.057f, SYMBOL_SQUARE, false);
+        add("TRIANGLE", PAD_Y, -1, 0, 0f, 0f, 0.057f, SYMBOL_TRIANGLE, false);
 
-        // triggers and shoulder: weapons on foot, looking and the handbrake in a vehicle
-        add("PREV", -1, AXIS_TRIGGER_LEFT, 0, 0.800f, 0.585f, 0.050f);
-        add("NEXT", -1, AXIS_TRIGGER_RIGHT, 0, 0.900f, 0.585f, 0.050f);
-        add("AIM", PAD_RIGHT_SHOULDER, -1, 0, 0.905f, 0.650f, 0.050f);
+        // shoulders and triggers, at the top corners where index fingers rest
+        add("L2", -1, AXIS_TRIGGER_LEFT, 0, 0.075f, 0.105f, 0.040f, SYMBOL_NONE, true);
+        add("L1", PAD_LEFT_SHOULDER, -1, 0, 0.075f, 0.220f, 0.040f, SYMBOL_NONE, true);
+        add("R1", PAD_RIGHT_SHOULDER, -1, 0, 0.925f, 0.220f, 0.040f, SYMBOL_NONE, true);
+        add("R2", -1, AXIS_TRIGGER_RIGHT, 0, 0.925f, 0.105f, 0.040f, SYMBOL_NONE, true);
 
-        // the pad's menu buttons, top right
-        Control menu = add("MENU", PAD_START, -1, KeyEvent.KEYCODE_ESCAPE, 0.972f, 0.075f, 0.045f);
-        menu.showInMenu = true;
-        menu.alwaysKey = true;
-        menu.menuLabel = "PAUSE";
-        add("CAM", PAD_BACK, -1, 0, 0.900f, 0.075f, 0.042f);
+        // Select and Start, in the middle, as on the pad
+        add("SELECT", PAD_BACK, -1, 0, 0.455f, 0.085f, 0.034f, SYMBOL_NONE, true);
+        Control start = add("START", PAD_START, -1, KeyEvent.KEYCODE_ESCAPE, 0.545f, 0.085f,
+                0.034f, SYMBOL_NONE, true);
+        start.showInMenu = true;
+        start.alwaysKey = true;
+        start.menuLabel = "PAUSE";
 
-        // pressing the left stick: duck on foot, horn in a vehicle
-        add("DUCK", PAD_LEFT_STICK, -1, 0, 0.690f, 0.930f, 0.045f);
+        // pressing a stick: L3 ducks on foot and sounds the horn in a vehicle, R3 looks behind
+        add("L3", PAD_LEFT_STICK, -1, 0, 0.285f, 0.600f, 0.040f, SYMBOL_NONE, false);
+        add("R3", PAD_RIGHT_STICK, -1, 0, 0.700f, 0.930f, 0.038f, SYMBOL_NONE, false);
 
         labelPaint.setTextAlign(Paint.Align.CENTER);
         labelPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
     }
 
-    private Control add(String label, int padButton, int triggerAxis, int menuKey, float nx, float ny, float nr) {
-        Control control = new Control(label, padButton, triggerAxis, menuKey, nx, ny, nr);
+    private Control add(String label, int padButton, int triggerAxis, int menuKey, float nx, float ny, float nr,
+                        int symbol, boolean pill) {
+        Control control = new Control(label, padButton, triggerAxis, menuKey, nx, ny, nr, symbol, pill);
         controls.add(control);
         return control;
     }
@@ -185,17 +217,46 @@ public class TouchControlsView extends View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         float unit = Math.min(w, h);
+
         stickRadius = unit * 0.140f * scale;
         stickHomeX = w * 0.165f;
         stickHomeY = h * 0.725f;
-        stickX = stickHomeX;
-        stickY = stickHomeY;
-        knobX = stickX;
-        knobY = stickY;
-        lookRadius = unit * 0.120f * scale;
+        if (stickPointer == -1) {
+            stickX = stickHomeX;
+            stickY = stickHomeY;
+            knobX = stickX;
+            knobY = stickY;
+        }
+
+        lookRadius = unit * 0.115f * scale;
+        lookHomeX = w * 0.665f;
+        lookHomeY = h * 0.775f;
+        if (lookPointer == -1) {
+            lookKnobX = lookHomeX;
+            lookKnobY = lookHomeY;
+        }
+
+        // the PlayStation diamond: Triangle top, Circle right, Cross bottom, Square left
+        float faceCx = w * 0.850f;
+        float faceCy = h * 0.700f;
+        float faceOffset = unit * 0.112f;
+
         for (Control c : controls) {
-            c.x = w * c.nx;
-            c.y = h * c.ny;
+            if (c.symbol != SYMBOL_NONE) {
+                c.x = faceCx;
+                c.y = faceCy;
+                if (c.symbol == SYMBOL_TRIANGLE)
+                    c.y -= faceOffset;
+                else if (c.symbol == SYMBOL_CIRCLE)
+                    c.x += faceOffset;
+                else if (c.symbol == SYMBOL_CROSS)
+                    c.y += faceOffset;
+                else if (c.symbol == SYMBOL_SQUARE)
+                    c.x -= faceOffset;
+            } else {
+                c.x = w * c.nx;
+                c.y = h * c.ny;
+            }
             c.r = unit * c.nr * scale;
         }
     }
@@ -224,25 +285,9 @@ public class TouchControlsView extends View {
         int a = (int) (opacity * 255f);
 
         // the left stick
-        fill.setStyle(Paint.Style.FILL);
-        fill.setColor(Color.argb((int) (a * 0.28f), 10, 12, 14));
-        canvas.drawCircle(stickX, stickY, stickRadius, fill);
-        border.setStyle(Paint.Style.STROKE);
-        border.setStrokeWidth(Math.max(2f, stickRadius * 0.045f));
-        border.setColor(Color.argb((int) (a * 0.55f), 235, 238, 240));
-        canvas.drawCircle(stickX, stickY, stickRadius, border);
-        fill.setColor(Color.argb((int) (a * 0.62f), 240, 243, 245));
-        canvas.drawCircle(knobX, knobY, stickRadius * 0.42f, fill);
-
-        // the right stick, only while a thumb is on it
-        if (lookPointer != -1) {
-            fill.setColor(Color.argb((int) (a * 0.20f), 10, 12, 14));
-            canvas.drawCircle(lookX, lookY, lookRadius, fill);
-            border.setColor(Color.argb((int) (a * 0.45f), 235, 238, 240));
-            canvas.drawCircle(lookX, lookY, lookRadius, border);
-            fill.setColor(Color.argb((int) (a * 0.55f), 240, 243, 245));
-            canvas.drawCircle(lookKnobX, lookKnobY, lookRadius * 0.36f, fill);
-        }
+        drawStick(canvas, stickX, stickY, stickRadius, knobX, knobY, 0.42f, a);
+        // the right stick: always shown, like the pad's, and its knob returns to the middle
+        drawStick(canvas, lookHomeX, lookHomeY, lookRadius, lookKnobX, lookKnobY, 0.38f, a);
 
         // the buttons
         for (Control c : controls) {
@@ -250,54 +295,120 @@ public class TouchControlsView extends View {
                 continue;
             int accent = accentColor(c);
             int ar = Color.red(accent), ag = Color.green(accent), ab = Color.blue(accent);
-            int fillAlpha = (int) (a * (c.pressed ? 0.70f : 0.30f));
+
+            // dark buttons with the PlayStation colour on the rim and the symbol, as on the pad
+            int fillAlpha = (int) (a * (c.pressed ? 0.55f : 0.30f));
             fill.setStyle(Paint.Style.FILL);
-            fill.setColor(Color.argb(fillAlpha, ar, ag, ab));
-            canvas.drawCircle(c.x, c.y, c.r, fill);
+            fill.setColor(Color.argb(fillAlpha, 16, 18, 22));
+            drawShape(canvas, c, fill);
 
             border.setStyle(Paint.Style.STROKE);
             border.setStrokeWidth(Math.max(2f, c.r * 0.075f));
-            border.setColor(c.pressed ? Color.argb(a, ar, ag, ab)
-                                      : Color.argb((int) (a * 0.90f), ar, ag, ab));
-            canvas.drawCircle(c.x, c.y, c.r, border);
+            border.setColor(Color.argb(c.pressed ? a : (int) (a * 0.88f), ar, ag, ab));
+            drawShape(canvas, c, border);
 
-            String label;
-            if (frontend) {
-                label = c.label(true);
-            } else if (inVehicle) {
-                label = vehicleLabel(c);
+            if (c.symbol != SYMBOL_NONE && !frontend) {
+                drawSymbol(canvas, c, accent, a);
             } else {
-                label = c.label;
+                drawLabel(canvas, c, c.label(frontend), a);
             }
-            float textSize = c.r * 1.65f / Math.max(2, label.length());
-            textSize = Math.max(c.r * 0.34f, Math.min(c.r * 0.66f, textSize));
-            labelPaint.setTextSize(textSize);
-            labelPaint.setColor(Color.argb(a, 245, 247, 248));
-            Paint.FontMetrics f = labelPaint.getFontMetrics();
-            canvas.drawText(label, c.x, c.y - (f.ascent + f.descent) * 0.5f, labelPaint);
         }
 
         // a small build tag, so a screenshot shows which controls are running
         labelPaint.setTextAlign(Paint.Align.LEFT);
-        labelPaint.setTextSize(Math.max(18f, getWidth() * 0.024f));
+        labelPaint.setTextSize(Math.max(16f, getWidth() * 0.020f));
         labelPaint.setColor(Color.argb((int) (a * 0.62f), 156, 204, 101));
-        canvas.drawText(BUILD_TAG, getWidth() * 0.022f, getHeight() * 0.032f, labelPaint);
+        canvas.drawText(BUILD_TAG, getWidth() * 0.022f, getHeight() * 0.985f, labelPaint);
         labelPaint.setTextAlign(Paint.Align.CENTER);
+    }
+
+    private void drawStick(Canvas canvas, float cx, float cy, float radius, float kx, float ky,
+                           float knobScale, int a) {
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(Color.argb((int) (a * 0.26f), 10, 12, 14));
+        canvas.drawCircle(cx, cy, radius, fill);
+        border.setStyle(Paint.Style.STROKE);
+        border.setStrokeWidth(Math.max(2f, radius * 0.045f));
+        border.setColor(Color.argb((int) (a * 0.52f), 235, 238, 240));
+        canvas.drawCircle(cx, cy, radius, border);
+        fill.setColor(Color.argb((int) (a * 0.62f), 240, 243, 245));
+        canvas.drawCircle(kx, ky, radius * knobScale, fill);
+    }
+
+    private void drawShape(Canvas canvas, Control c, Paint paint) {
+        if (c.pill) {
+            float halfW = c.r * 1.45f;
+            pillRect.set(c.x - halfW, c.y - c.r, c.x + halfW, c.y + c.r);
+            canvas.drawRoundRect(pillRect, c.r, c.r, paint);
+        } else {
+            canvas.drawCircle(c.x, c.y, c.r, paint);
+        }
+    }
+
+    /** Draws the PlayStation symbol: Triangle, Circle, Cross or Square. */
+    private void drawSymbol(Canvas canvas, Control c, int color, int a) {
+        symbolPaint.setStyle(Paint.Style.STROKE);
+        symbolPaint.setStrokeWidth(Math.max(2f, c.r * 0.105f));
+        symbolPaint.setStrokeCap(Paint.Cap.ROUND);
+        symbolPaint.setStrokeJoin(Paint.Join.ROUND);
+        symbolPaint.setColor(Color.argb(a, Color.red(color), Color.green(color), Color.blue(color)));
+
+        float s = c.r * 0.50f;
+        switch (c.symbol) {
+            case SYMBOL_TRIANGLE:
+                symbolPath.reset();
+                symbolPath.moveTo(c.x, c.y - s * 1.05f);
+                symbolPath.lineTo(c.x + s * 0.95f, c.y + s * 0.62f);
+                symbolPath.lineTo(c.x - s * 0.95f, c.y + s * 0.62f);
+                symbolPath.close();
+                canvas.drawPath(symbolPath, symbolPaint);
+                break;
+            case SYMBOL_CIRCLE:
+                canvas.drawCircle(c.x, c.y, s * 0.92f, symbolPaint);
+                break;
+            case SYMBOL_CROSS:
+                canvas.drawLine(c.x - s * 0.72f, c.y - s * 0.72f, c.x + s * 0.72f, c.y + s * 0.72f,
+                        symbolPaint);
+                canvas.drawLine(c.x + s * 0.72f, c.y - s * 0.72f, c.x - s * 0.72f, c.y + s * 0.72f,
+                        symbolPaint);
+                break;
+            case SYMBOL_SQUARE:
+                canvas.drawRect(c.x - s * 0.70f, c.y - s * 0.70f, c.x + s * 0.70f, c.y + s * 0.70f,
+                        symbolPaint);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void drawLabel(Canvas canvas, Control c, String label, int a) {
+        float maxWidth = c.pill ? c.r * 2.55f : c.r * 1.55f;
+        float textSize = Math.min(c.r * 1.05f, maxWidth / (0.60f * Math.max(1, label.length())));
+        textSize = Math.max(c.r * 0.42f, textSize);
+        labelPaint.setTextSize(textSize);
+        labelPaint.setColor(Color.argb(a, 245, 247, 248));
+        Paint.FontMetrics f = labelPaint.getFontMetrics();
+        canvas.drawText(label, c.x, c.y - (f.ascent + f.descent) * 0.5f, labelPaint);
     }
 
     /** The PlayStation pad's colours: Cross blue, Circle red, Square pink, Triangle green. */
     private int accentColor(Control c) {
-        switch (c.padButton) {
-            case PAD_A:
-                return 0xFF4D8FE0;
-            case PAD_B:
-                return 0xFFE05A4D;
-            case PAD_X:
-                return 0xFFE05A9E;
-            case PAD_Y:
+        switch (c.symbol) {
+            case SYMBOL_TRIANGLE:
                 return 0xFF58B85C;
+            case SYMBOL_CIRCLE:
+                return 0xFFE05A4D;
+            case SYMBOL_CROSS:
+                return 0xFF4D8FE0;
+            case SYMBOL_SQUARE:
+                return 0xFFE05A9E;
+            default:
+                break;
+        }
+        switch (c.padButton) {
+            case PAD_LEFT_SHOULDER:
             case PAD_RIGHT_SHOULDER:
-                return 0xFFE0A94D;
+                return 0xFFB8C0C6;
             case PAD_START:
                 return 0xFFE8ECEE;
             case PAD_BACK:
@@ -305,26 +416,6 @@ public class TouchControlsView extends View {
             default:
                 return 0xFF8FA0AC;
         }
-    }
-
-    private String vehicleLabel(Control c) {
-        if (c.label.equals("FIRE"))
-            return "FIRE";
-        if (c.label.equals("SPRINT"))
-            return "GO";
-        if (c.label.equals("JUMP"))
-            return "BRAKE";
-        if (c.label.equals("ENTER"))
-            return "EXIT";
-        if (c.label.equals("AIM"))
-            return "BRAKE";
-        if (c.label.equals("PREV"))
-            return "LOOK L";
-        if (c.label.equals("NEXT"))
-            return "LOOK R";
-        if (c.label.equals("DUCK"))
-            return "HORN";
-        return c.label;
     }
 
     // ---- the game's state ------------------------------------------------
@@ -397,9 +488,8 @@ public class TouchControlsView extends View {
         for (Control c : controls) {
             if (!c.visible(inVehicle, frontend))
                 continue;
-            float dx = x - c.x, dy = y - c.y;
-            float distance = (float) Math.hypot(dx, dy);
-            if (distance <= c.r * 1.15f && distance < best) {
+            float distance = hitDistance(c, x, y);
+            if (distance <= 1.15f && distance < best) {
                 hit = c;
                 best = distance;
             }
@@ -415,12 +505,13 @@ public class TouchControlsView extends View {
         if (x < getWidth() * 0.45f) {
             if (stickPointer == -1) {
                 stickPointer = id;
-                stickOriginX = x;
-                stickOriginY = y;
                 stickX = Math.max(stickRadius * 0.7f,
                         Math.min(x, getWidth() * 0.45f - stickRadius * 0.3f));
                 stickY = Math.max(stickRadius * 0.7f,
                         Math.min(y, getHeight() - stickRadius * 0.7f));
+                // directions count from the ring the thumb can see, not from a clamped point
+                stickOriginX = stickX;
+                stickOriginY = stickY;
                 knobX = stickX;
                 knobY = stickY;
                 // a direction a lost touch left held goes with the new one
@@ -430,15 +521,23 @@ public class TouchControlsView extends View {
             return;
         }
 
-        // everything else is the camera stick (but not behind a menu)
+        // everything else is the camera stick (but not behind a menu). It is fixed at its
+        // drawn home, like the pad's right stick; the thumb pushes it from there.
         if (!frontend && lookPointer == -1) {
             lookPointer = id;
-            lookX = Math.max(lookRadius * 0.7f,
-                    Math.min(x, getWidth() * 0.45f + (getWidth() * 0.55f) - lookRadius * 0.7f));
-            lookY = Math.max(lookRadius * 0.7f, Math.min(y, getHeight() - lookRadius * 0.7f));
-            lookKnobX = lookX;
-            lookKnobY = lookY;
+            lookKnobX = lookHomeX;
+            lookKnobY = lookHomeY;
         }
+    }
+
+    private static float hitDistance(Control c, float x, float y) {
+        float dx = x - c.x;
+        float dy = y - c.y;
+        if (c.pill) {
+            float halfW = c.r * 1.45f;
+            return Math.max(Math.abs(dx) / halfW, Math.abs(dy) / c.r);
+        }
+        return (float) Math.hypot(dx, dy) / c.r;
     }
 
     private void pointerMove(MotionEvent event) {
@@ -503,6 +602,8 @@ public class TouchControlsView extends View {
 
     private void releaseLook() {
         lookPointer = -1;
+        lookKnobX = lookHomeX;
+        lookKnobY = lookHomeY;
         setAxis(AXIS_RIGHT_X, 0);
         setAxis(AXIS_RIGHT_Y, 0);
     }
@@ -515,7 +616,7 @@ public class TouchControlsView extends View {
             if (c.menuKey != 0)
                 SDLActivity.onNativeKeyDown(c.menuKey);
         } else if (c.triggerAxis != -1) {
-            setAxis(c.triggerAxis, 32767);
+            setAxis(c.triggerAxis, TRIGGER_PRESSED);
         } else {
             nativePadButton(c.padButton, true);
         }
@@ -531,7 +632,7 @@ public class TouchControlsView extends View {
             if (c.menuKey != 0)
                 SDLActivity.onNativeKeyUp(c.menuKey);
         } else if (c.triggerAxis != -1) {
-            setAxis(c.triggerAxis, 0);
+            setAxis(c.triggerAxis, TRIGGER_RELEASED);
         } else {
             nativePadButton(c.padButton, false);
         }
@@ -574,8 +675,8 @@ public class TouchControlsView extends View {
 
     private void updateLook(float x, float y) {
         // the right stick is rate based: how far it is pushed is how fast the camera turns
-        float dx = (x - lookX) / lookRadius;
-        float dy = (y - lookY) / lookRadius;
+        float dx = (x - lookHomeX) / lookRadius;
+        float dy = (y - lookHomeY) / lookRadius;
         float length = (float) Math.hypot(dx, dy);
         float shownX = dx, shownY = dy;
         if (length > 1f) {
@@ -583,8 +684,8 @@ public class TouchControlsView extends View {
             shownY /= length;
             length = 1f;
         }
-        lookKnobX = lookX + shownX * lookRadius * 0.62f;
-        lookKnobY = lookY + shownY * lookRadius * 0.62f;
+        lookKnobX = lookHomeX + shownX * lookRadius * 0.62f;
+        lookKnobY = lookHomeY + shownY * lookRadius * 0.62f;
 
         if (length < LOOK_DEAD) {
             setAxis(AXIS_RIGHT_X, 0);
@@ -615,6 +716,14 @@ public class TouchControlsView extends View {
             if (rightAxisY == value)
                 return;
             rightAxisY = value;
+        } else if (axis == AXIS_TRIGGER_LEFT) {
+            if (leftTrigger == value)
+                return;
+            leftTrigger = value;
+        } else if (axis == AXIS_TRIGGER_RIGHT) {
+            if (rightTrigger == value)
+                return;
+            rightTrigger = value;
         }
         nativePadAxis(axis, value);
     }
@@ -649,8 +758,8 @@ public class TouchControlsView extends View {
         releaseLook();
         for (int d = 0; d < 4; d++)
             setMenuDirection(d, false);
-        setAxis(AXIS_TRIGGER_LEFT, 0);
-        setAxis(AXIS_TRIGGER_RIGHT, 0);
+        setAxis(AXIS_TRIGGER_LEFT, TRIGGER_RELEASED);
+        setAxis(AXIS_TRIGGER_RIGHT, TRIGGER_RELEASED);
         invalidate();
     }
 }

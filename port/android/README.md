@@ -10,6 +10,40 @@ password `gtasaport`). CI signs every APK with it, so a new build installs
 over the previous one; Android will not install an update signed with a
 different key. It is not a store key.
 
+## Build 9 — a PlayStation pad, and the camera stays behind the car
+
+- **The overlay is a PlayStation pad now.** The face buttons are an even diamond
+  with the pad's own symbols and colours: Triangle green at the top, Circle red
+  on the right, Cross blue at the bottom and Square pink on the left. L1/L2 and
+  R1/R2 are rounded shoulder bars at the top corners, Select and Start sit in the
+  middle, and L3/R3 are next to the sticks. The right stick is drawn where a
+  DualShock's is and returns to its centre when released. The mapping is
+  unchanged: Triangle jumps or pulls the handbrake, Circle enters or exits a
+  vehicle, Cross fires or accelerates, Square sprints or brakes, L2/R2 cycle
+  weapons on foot and look sideways in a vehicle, R1 aims or handbrakes, L1
+  answers the phone or fires the alternate weapon, R3 looks behind.
+- **The vehicle camera no longer faces CJ.** The overlay used to release the
+  L2/R2 triggers by sending axis value `0`, but an SDL trigger's travel runs
+  from -32768 (released) to 32767 (pressed), so `0` is the middle. The game
+  reads the middle as a press, and both triggers held at once mean "look
+  behind" in a vehicle: the camera jumped to the front of the car and pointed
+  back at CJ. Releases now send -32768, the true end of the travel, so the
+  camera stays behind the car. On foot nothing changes, because look-behind
+  there is R3 rather than the triggers.
+
+## Build 8 — sound that works
+
+- **Real Vorbis.** The build vendors `libogg` and `libvorbis` for arm64, so the
+  radio stations and every other Ogg stream decode instead of failing to open.
+  The airport cutscene freeze was a missing decoder: the cutscene track manager
+  waited forever for a stream that could never open.
+- **Audio waits have a ceiling.** The cutscene and stream preload loops now give
+  up after five seconds instead of hanging the game, and `port.log` records what
+  happened.
+- **A log in the game folder.** `GTA-SA/port.log` mirrors stdout/stderr; the
+  launcher's **Copy log** action copies it, so a freeze can be reported without
+  adb.
+
 ## Build 7 — always a controller, and sound
 
 - **The phone is a console now.** At start the port attaches a virtual SDL
@@ -197,3 +231,5 @@ adb logcat -s gtasa-android
 | 5 | Camera fix, pad that adapts to foot/vehicle/menu |
 | 6 | Input hardening, modloader (loose files and models) |
 | 7 | Always-on joypad (console mode), right-stick camera, OpenAL sound |
+| 8 | Real Vorbis decoder, audio waits with a timeout, `port.log` |
+| 9 | PlayStation-style overlay, vehicle camera fix (trigger release) |
