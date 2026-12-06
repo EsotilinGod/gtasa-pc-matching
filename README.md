@@ -246,6 +246,24 @@ supported. 32-bit libraries are shrinking in every distribution, which is why x8
 [docs/linux-port.md](docs/linux-port.md) has the details: the platform layer, the renderer, audio, input, folders, the
 x86-64 and arm64 builds, and the CI.
 
+## Android port
+
+`port/android/` builds the game as a sideloadable arm64 Android APK with a launcher, a PlayStation-style touch pad,
+physical-controller support, OpenAL/OpenSL ES sound and the modloader file behaviour. It is **vibecoded**: the Android
+layer, launcher, overlay and much of the debugging were written with heavy AI assistance, and it is a hobby port, not
+a commercial release. Back up your saves.
+
+**What you need:** your own PC GTA San Andreas 1.0 folder, copied to `/storage/emulated/0/GTA-SA/`. The APK contains
+no game assets.
+
+**Known limits:** `.asi` and CLEO plugins are compiled x86 Windows code and do not run on arm64; whole-`gta3.img`
+replacement mods are skipped; the renderer is OpenGL ES 2 only; there is no online multiplayer. Loose-file mods
+(`.dff`, `.txd`, `.col`, `.ipl`, `.ifp`, `.rrr` and data files) do work.
+
+The 1.0 release, its APK and the full notes are in [RELEASE-1.0.md](RELEASE-1.0.md) and
+[port/android/README.md](port/android/README.md); CI builds the APK from
+`.github/workflows/android.yml`.
+
 ## Modding: the symbols file
 
 Every build writes a symbols file next to its exe, from that link's own output, so each build (and each later
