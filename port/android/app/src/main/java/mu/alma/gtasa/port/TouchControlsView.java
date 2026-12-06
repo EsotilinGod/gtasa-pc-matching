@@ -287,8 +287,10 @@ public class TouchControlsView extends View {
 
         // the left stick
         drawStick(canvas, stickX, stickY, stickRadius, knobX, knobY, 0.42f, a);
-        // the right stick: always shown, like the pad's, and its knob returns to the middle
-        drawStick(canvas, lookHomeX, lookHomeY, lookRadius, lookKnobX, lookKnobY, 0.38f, a);
+        // the right stick: always shown in play, like the pad's, and its knob returns to the
+        // middle; the front-end does not use it, so it is hidden there
+        if (!frontend)
+            drawStick(canvas, lookHomeX, lookHomeY, lookRadius, lookKnobX, lookKnobY, 0.38f, a);
 
         // the buttons
         for (Control c : controls) {
