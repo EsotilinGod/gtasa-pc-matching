@@ -47,9 +47,21 @@
 #define MISSION_REQUEST_LIFETIME 30000
 // the failure dialog waits this long, so it does not cover the mission's own fade and message
 #define MISSION_PROMPT_DELAY 2500
+// ...and is dropped if the player is still in a fade, a menu or a load when it comes due
+#define MISSION_PROMPT_LIFETIME 90000
 
 // SDLActivity's COMMAND_USER is 0x8000; the pad uses +1
 #define PORT_MESSAGE_MISSION_PROMPT 0x8002
+
+// GameActivity's buttons arrive on the UI thread, so they only set a request
+// bit; the game thread acts on it in PortMissionTick, next to the state it
+// changes.
+enum
+{
+    MISSION_REQUEST_RETRY = 1,
+    MISSION_REQUEST_SKIP = 2,
+    MISSION_REQUEST_DISMISS = 4
+};
 
 namespace
 {
@@ -58,6 +70,7 @@ struct MissionState
     bool running;
     bool hasStart;
     bool startInVehicle;
+    bool passed;
     Int32 index;
     UInt32 launchTime;
     UInt32 lastPassTime;
@@ -88,23 +101,28 @@ struct MissionState
 
     bool promptPending;
     UInt32 promptEligibleTime;
+    UInt32 promptExpireTime;
     bool promptVisible;
     int promptFailures;
     bool promptSkipAvailable;
 
     MissionState()
-        : running(false), hasStart(false), startInVehicle(false), index(-1), launchTime(0), lastPassTime(0),
-          startPos(0.0f, 0.0f, 0.0f), startHeading(0.0f), hasMarker(false), markerInVehicle(false), markerTime(0),
-          markerPos(0.0f, 0.0f, 0.0f), markerHeading(0.0f), hasLaunch(false), launchRecordTime(0),
+        : running(false), hasStart(false), startInVehicle(false), passed(false), index(-1), launchTime(0),
+          lastPassTime(0), startPos(0.0f, 0.0f, 0.0f), startHeading(0.0f), hasMarker(false), markerInVehicle(false),
+          markerTime(0), markerPos(0.0f, 0.0f, 0.0f), markerHeading(0.0f), hasLaunch(false), launchRecordTime(0),
           launchPos(0.0f, 0.0f, 0.0f), launchHeading(0.0f), launchInVehicle(false), retryPending(false), retryTime(0),
           skipPending(false), skipPendingTime(0), skipActive(false), skipArmedTime(0), skipIndex(-1),
-          promptPending(false), promptEligibleTime(0), promptVisible(false), promptFailures(0), promptSkipAvailable(false)
+          promptPending(false), promptEligibleTime(0), promptExpireTime(0), promptVisible(false), promptFailures(0),
+          promptSkipAvailable(false)
     {
         memset(failures, 0, sizeof(failures));
     }
 };
 
 MissionState s_state;
+
+// written by GameActivity's UI thread, read and cleared by the game thread
+volatile int s_request;
 
 void SendPrompt(int value)
 {
@@ -212,6 +230,7 @@ void MissionStarted()
 {
     CPlayerPed *ped = PlayerPed();
     s_state.running = true;
+    s_state.passed = false;
     s_state.launchTime = CTimer::GetTimeInMilliseconds();
     s_state.lastPassTime = CTheScripts::LastMissionPassedTime;
     s_state.retryPending = false;
@@ -260,7 +279,7 @@ void MissionStarted()
 
 void MissionEnded()
 {
-    bool passed = CTheScripts::LastMissionPassedTime != s_state.lastPassTime;
+    bool passed = s_state.passed || CTheScripts::LastMissionPassedTime != s_state.lastPassTime;
     s_state.running = false;
 
     if (s_state.skipActive)
@@ -283,6 +302,7 @@ void MissionEnded()
         int failures = ++s_state.failures[s_state.index];
         s_state.promptPending = true;
         s_state.promptEligibleTime = CTimer::GetTimeInMilliseconds() + MISSION_PROMPT_DELAY;
+        s_state.promptExpireTime = CTimer::GetTimeInMilliseconds() + MISSION_PROMPT_LIFETIME;
         s_state.promptFailures = failures;
         s_state.promptSkipAvailable = failures >= MISSION_SKIP_FAILURES;
         fprintf(stderr, "mission: %d failed (%d)\n", s_state.index, failures);
@@ -293,6 +313,47 @@ void MissionEnded()
     s_state.retryPending = false;
 }
 
+// The UI thread's button presses, acted on here so the game thread owns every
+// field of s_state.
+void HandleRequests()
+{
+    int request = s_request;
+
+    if (!request)
+        return;
+
+    s_request = 0;
+
+    if (request & MISSION_REQUEST_DISMISS)
+    {
+        s_state.promptVisible = false;
+        SendPrompt(0);
+    }
+
+    if (!(request & (MISSION_REQUEST_RETRY | MISSION_REQUEST_SKIP)))
+        return;
+
+    if (!s_state.hasStart)
+        return;
+
+    if (request & MISSION_REQUEST_SKIP)
+    {
+        s_state.skipPending = true;
+        s_state.skipPendingTime = CTimer::GetTimeInMilliseconds();
+        s_state.skipIndex = s_state.index;
+        fprintf(stderr, "mission: skip requested for %d\n", s_state.index);
+    }
+    else
+    {
+        fprintf(stderr, "mission: retry requested\n");
+    }
+
+    s_state.retryPending = true;
+    s_state.retryTime = CTimer::GetTimeInMilliseconds();
+    SendPrompt(0);
+    s_state.promptVisible = false;
+}
+
 } // namespace
 
 // The mission's intro turns the player's controls off while the player is still
@@ -300,6 +361,14 @@ void MissionEnded()
 extern "C" void PortMissionNoteMarker(void)
 {
     RememberMarker();
+}
+
+// COMMAND_REGISTER_MISSION_PASSED / COMMAND_REGISTER_ODDJOB_MISSION_PASSED: a
+// dedicated pass signal, so the tick's pass/fail decision does not depend on
+// LastMissionPassedTime, which the speech system can also touch.
+extern "C" void PortMissionNotePassed(void)
+{
+    s_state.passed = true;
 }
 
 // COMMAND_LOAD_AND_LAUNCH_MISSION_INTERNAL: the mission script is about to be
@@ -339,6 +408,8 @@ extern "C" void PortMissionTick(void)
     UInt32 now = CTimer::GetTimeInMilliseconds();
     bool running = CTheScripts::bAlreadyRunningAMissionScript != 0;
 
+    HandleRequests();
+
     if (running && !s_state.running)
         MissionStarted();
     else if (!running && s_state.running)
@@ -377,8 +448,21 @@ extern "C" void PortMissionTick(void)
     if (s_state.promptPending && !running && playing && now >= s_state.promptEligibleTime)
     {
         s_state.promptPending = false;
-        SendPrompt((s_state.promptFailures << 1) | (s_state.promptSkipAvailable ? 1 : 0));
-        s_state.promptVisible = true;
+
+        if (now <= s_state.promptExpireTime)
+        {
+            SendPrompt((s_state.promptFailures << 1) | (s_state.promptSkipAvailable ? 1 : 0));
+            s_state.promptVisible = true;
+        }
+        else
+        {
+            fprintf(stderr, "mission: failure prompt expired\n");
+        }
+    }
+    else if (s_state.promptPending && now > s_state.promptExpireTime)
+    {
+        s_state.promptPending = false;
+        fprintf(stderr, "mission: failure prompt expired\n");
     }
 }
 
@@ -392,35 +476,17 @@ extern "C" int PortMissionSkipKeyPressed(int key, int isMissionScript)
 // GameActivity's "Retry" button.
 extern "C" void PortMissionRetry(void)
 {
-    if (!s_state.hasStart)
-        return;
-
-    s_state.retryPending = true;
-    s_state.retryTime = CTimer::GetTimeInMilliseconds();
-    SendPrompt(0);
-    s_state.promptVisible = false;
-    fprintf(stderr, "mission: retry requested\n");
+    s_request |= MISSION_REQUEST_RETRY;
 }
 
 // GameActivity's "Skip mission" button: retry, then let the mission pass itself.
 extern "C" void PortMissionSkip(void)
 {
-    if (!s_state.hasStart)
-        return;
-
-    s_state.skipPending = true;
-    s_state.skipPendingTime = CTimer::GetTimeInMilliseconds();
-    s_state.skipIndex = s_state.index;
-    s_state.retryPending = true;
-    s_state.retryTime = CTimer::GetTimeInMilliseconds();
-    SendPrompt(0);
-    s_state.promptVisible = false;
-    fprintf(stderr, "mission: skip requested for %d\n", s_state.index);
+    s_request |= MISSION_REQUEST_SKIP;
 }
 
 // GameActivity's dialog was closed without a choice ("Not now").
 extern "C" void PortMissionDismissPrompt(void)
 {
-    s_state.promptVisible = false;
-    SendPrompt(0);
+    s_request |= MISSION_REQUEST_DISMISS;
 }

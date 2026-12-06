@@ -3,6 +3,11 @@
 #include "../Collision/ColPoint.h"
 #include "script.h"
 #include "commands.h"
+
+#if defined(GTA_PORT)
+extern "C" void PortMissionNotePassed(void);  // port/linux/platform/mission_tools.cpp
+#endif
+
 #include "darkel.h"
 #include "carctrl.h"
 #include "garages.h"
@@ -1238,6 +1243,9 @@ Int8 CRunningScript::ProcessCommands700To799(Int32 CurrCommand)
         CStats::IncrementStat(TOTAL_LEGITIMATE_KILLS, CStats::GetStatValue(KILLS_SINCE_LAST_CHECKPOINT));
         CStats::SetStatValue(KILLS_SINCE_LAST_CHECKPOINT, 0.0f);
         CTheScripts::LastMissionPassedTime = CTimer::GetTimeInMilliseconds();
+#if defined(GTA_PORT)
+        PortMissionNotePassed();
+#endif
         return 0;
     case COMMAND_SET_CHAR_RUNNING:
         return 0;
