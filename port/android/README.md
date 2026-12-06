@@ -86,7 +86,10 @@ files are missing or incomplete, the launcher tells you before starting.
 - **Modloader files.** `GTA-SA/modloader/` supports one folder per PC mod:
   loose `.dff`, `.txd`, `.col`, `.ipl`, `.ifp` and `.rrr` files are packed into
   `models/modloader.img` and read before `gta3.img`; other files the game opens
-  by name (`.cfg`, `.dat`, `.ide`, sound banks, ...) are taken from the mod.
+  by name (`.cfg`, `.dat`, `.ide`, sound banks, ...) are taken from the mod;
+  flat data files (`gta.dat`, `handling.cfg`, `weapon.dat`, ...) are merged
+  line by line, so a mod can ship only the lines it changes; and an `.img` a
+  mod ships is opened instead of the game's.
 - **Launcher.** Resolution, fullscreen, OpenGL ES 2 driver, sound, on-screen
   controls, button size, opacity and look sensitivity are configurable.
 - **Diagnostics.** `GTA-SA/port.log` mirrors stdout/stderr, and the launcher's
@@ -146,20 +149,34 @@ On start the port scans the folder before the game opens anything:
 - every loose `.dff`, `.txd`, `.col`, `.ipl`, `.ifp` and `.rrr` is packed into
   `models/modloader.img`, which the streaming code reads **before**
   `gta3.img`, so a model or texture with the same name wins;
+- the flat data files — `gta.dat`, `default.dat`, `handling.cfg`,
+  `carmods.dat`, `weapon.dat`, `melee.dat`, `object.dat`, `pedstats.dat`,
+  `surface.dat`, `surfinfo.dat`, `surfaud.dat` — are **merged line by line**
+  into the game's own file, the way PC modloader's `std.data` does. A mod can
+  ship only the lines it changes: one `INFERNUS` line in `handling.cfg`, one
+  `IMG` line in `gta.dat`, one weapon. The merged copies go in
+  `models/modloader_data/`, and the game is handed those instead;
 - any other file the game opens by name (`.cfg`, `.dat`, `.ide`, `.ipl`, sound
   banks, ...) is opened from the mod instead, whether the mod mirrors the
   game's folders or only contains the file name;
+- an `.img` a mod ships is opened instead of the game's, including a whole
+  replacement `gta3.img` (PC modloader's `std.img` behaviour);
 - the archive is cached and only rewritten when a mod file changes, and the
   launcher shows how many files it found.
 
 This works for mods that replace files: cars, skins, weapons, textures,
 handling and other data lines, new `ide`/`ipl` map entries with their files.
-When two mods replace the same file, the one later in the folder's name order
-wins. Archives (`.zip`, `.rar`, `.7z`) must be extracted first. Restart the
-game after adding or changing mods.
+When two mods replace the same file or line, the one later in the folder's
+name order wins. Archives (`.zip`, `.rar`, `.7z`) must be extracted first.
+Restart the game after adding or changing mods.
 
-A mod that ships a whole replacement `gta3.img` is skipped: the port uses the
-player's own image and its modloader overlay, not a second full archive.
+Structured data files (`ide`, `ipl`, `timecyc.dat`, `water.dat`, `plants.dat`,
+`popcycle.dat`, `fonts.dat`) are still replaced whole, not merged: their
+syntax is not line-independent, and mods ship them complete.
+
+A mod that ships a whole replacement `gta3.img` is now used as-is. That is a
+second full archive, so only use one whose contents you trust; a partial or
+broken `gta3.img` breaks streaming.
 
 ### Why `.asi` and CLEO plugins do not run
 
@@ -240,7 +257,8 @@ errors.
 
 - **No `.asi` or CLEO support.** See above. This is an architecture limit, not
   a missing checkbox.
-- **No whole-`gta3.img` replacement mods.**
+- **A mod's own `.img` is used as-is.** A replacement `gta3.img` must be a
+  complete, valid archive; a partial or broken one breaks streaming.
 - **No Vulkan renderer.**
 - **No online multiplayer.**
 - **Some PC mods still break.** A mod that depends on an `.asi`, a CLEO
@@ -253,6 +271,27 @@ errors.
 ---
 
 ## Release history
+
+### 1.0.2 — the modloader port, stage 1
+
+- **Data-file merging.** `gta.dat`, `default.dat`, `handling.cfg`,
+  `carmods.dat`, `weapon.dat`, `melee.dat`, `object.dat`, `pedstats.dat`,
+  `surface.dat`, `surfinfo.dat` and `surfaud.dat` are merged line by line into
+  the game's own file, as PC modloader's `std.data` does. A mod can ship only
+  the lines it changes; the merged copy is written to
+  `models/modloader_data/` and handed to the game.
+- **Mod `.img` archives.** An `.img` a mod ships is opened instead of the
+  game's, including a whole replacement `gta3.img`, which is PC modloader's
+  `std.img` behaviour. The CD stream asks the modloader first.
+- **Root-layout data files.** A mod that puts `handling.cfg` at its own root
+  (instead of `data/handling.cfg`) is merged as the game's data file.
+- **Merging is logged.** `port.log` now says how many data files were merged,
+  and a failed merge says which file and why.
+- Version `1.0.2` (versionCode 14). Everything from 1.0.1 — folder picker,
+  PlayStation pad, sound, icon — is unchanged.
+
+Still not in this stage: CLEO `.cs`, ASI plugins, FXT, profiles, and the
+structured mergers for `ide`/`ipl`/`timecyc`/`water`/`plants`/`popcycle`.
 
 ### 1.0.1 — the game files can live anywhere
 

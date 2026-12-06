@@ -69,6 +69,8 @@ struct Mods {
     std::map<std::string, std::string> byPath;   // "data/handling.cfg" -> mod file
     std::map<std::string, std::string> byBase;   // "handling.cfg" -> mod file
     std::map<std::string, std::string> models;   // "infernus.dff" -> mod file
+    // data files a mod ships only part of: every mod's copy, in load order
+    std::map<std::string, std::vector<std::string> > merge;  // "data/handling.cfg" -> mod files
     std::string image;                           // what PortModLoaderImageName returns
     bool ready;
 
@@ -346,6 +348,209 @@ void RemoveOldImage(const std::string &image)
     unlink((image + ".stamp").c_str());
 }
 
+// ---- data-file merging (PC modloader's std.data) --------------------------
+// A mod may ship only the lines it changes: one car in handling.cfg, one IMG
+// line in gta.dat. Replacing the whole file would lose the game's other lines,
+// so for the flat "name + values" files the port merges the mod's lines into
+// the game's file and hands the game a merged copy. Structured files (IDE, IPL,
+// timecyc, water, plants, popcycle) are still replaced whole: their syntax is
+// not line-independent, and mods ship them complete.
+
+std::string TrimText(const std::string &text)
+{
+    size_t start = 0, end = text.size();
+    while (start < end && (unsigned char)text[start] <= ' ')
+        start++;
+    while (end > start && (unsigned char)text[end - 1] <= ' ')
+        end--;
+    return text.substr(start, end - start);
+}
+
+std::string LowerText(std::string text)
+{
+    for (size_t i = 0; i < text.size(); i++)
+        if (text[i] >= 'A' && text[i] <= 'Z')
+            text[i] = (char)(text[i] - 'A' + 'a');
+    return text;
+}
+
+bool SkippedLine(const std::string &line)
+{
+    std::string text = TrimText(line);
+    return text.empty() || text[0] == ';' || text[0] == '#';
+}
+
+// The line's key: the first token, so a mod's INFERNUS line replaces the
+// game's INFERNUS line. gta.dat's directives are keyed by the whole line.
+std::string MergeKey(const std::string &line)
+{
+    std::string text = TrimText(line);
+    if (!text.empty() && text[0] == '$')
+        text.erase(0, 1);
+    size_t end = 0;
+    while (end < text.size() && (unsigned char)text[end] > ' ' && text[end] != ',' && text[end] != ';')
+        end++;
+    return LowerText(text.substr(0, end));
+}
+
+// A whole-line key for gta.dat/default.dat: case, leading and trailing spaces
+// and runs of spaces do not make two directives different, so a mod shipping a
+// complete gta.dat does not add the game's own IDE/IPL/IMG lines a second time.
+std::string LineKey(const std::string &line)
+{
+    std::string text = TrimText(line);
+    std::string key;
+    bool space = false;
+    for (size_t i = 0; i < text.size(); i++) {
+        unsigned char c = (unsigned char)text[i];
+        if (c <= ' ') {
+            space = !key.empty();
+            continue;
+        }
+        if (space) {
+            key += ' ';
+            space = false;
+        }
+        key += (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    }
+    return key;
+}
+
+// The flat data files whose lines are independent, so a mod's lines can be
+// merged into the game's. Everything else is a whole-file replacement.
+bool MergeableFile(const std::string &gamePath)
+{
+    if (gamePath.compare(0, 5, "data/") != 0)
+        return false;
+    static const char *const names[] = {
+        "gta.dat", "default.dat", "handling.cfg", "carmods.dat", "weapon.dat",
+        "melee.dat", "object.dat", "pedstats.dat", "surface.dat", "surfinfo.dat",
+        "surfaud.dat",
+    };
+    std::string base = BaseName(gamePath);
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        if (base == names[i])
+            return true;
+    return false;
+}
+
+bool ReadLines(const std::string &path, std::vector<std::string> &lines)
+{
+    FILE *file = fopen(path.c_str(), "rb");
+    if (!file)
+        return false;
+    std::string all;
+    char buffer[8192];
+    size_t got;
+    while ((got = fread(buffer, 1, sizeof(buffer), file)) > 0)
+        all.append(buffer, got);
+    fclose(file);
+    size_t start = 0;
+    while (start < all.size()) {
+        size_t end = all.find('\n', start);
+        std::string line = all.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        if (!line.empty() && line[line.size() - 1] == '\r')
+            line.erase(line.size() - 1);
+        lines.push_back(line);
+        if (end == std::string::npos)
+            break;
+        start = end + 1;
+    }
+    return true;
+}
+
+std::string AbsolutePath(const std::string &base, const std::string &path)
+{
+    if (path.empty() || path[0] == '/')
+        return path;
+    return base + "/" + path;
+}
+
+// "data/handling.cfg" -> "data_handling.cfg", a name that cannot collide with
+// another data file's
+std::string MergedName(const std::string &gamePath)
+{
+    std::string name;
+    for (size_t i = 0; i < gamePath.size(); i++)
+        name += gamePath[i] == '/' ? '_' : gamePath[i];
+    return name;
+}
+
+// Merges the game's file and every mod's copy, in load order, into outPath.
+// False when no mod line differs from the game's (the game's file is already
+// right, and a partial mod file must not be used instead).
+bool MergeDataFile(const std::string &base, const std::string &gamePath,
+                   const std::vector<std::string> &modFiles, const std::string &outFolder,
+                   std::string &outPath)
+{
+    bool wholeLineKey = BaseName(gamePath) == "gta.dat" || BaseName(gamePath) == "default.dat";
+
+    std::vector<std::string> lines;
+    ReadLines(AbsolutePath(base, ResolvePath(gamePath.c_str())), lines);
+
+    std::map<std::string, size_t> index;
+    for (size_t i = 0; i < lines.size(); i++) {
+        if (SkippedLine(lines[i]))
+            continue;
+        std::string key = wholeLineKey ? LineKey(lines[i]) : MergeKey(lines[i]);
+        if (!key.empty() && index.find(key) == index.end())
+            index[key] = i;
+    }
+
+    bool changed = false;
+    for (size_t m = 0; m < modFiles.size(); m++) {
+        std::vector<std::string> modLines;
+        if (!ReadLines(modFiles[m], modLines))
+            continue;
+        for (size_t i = 0; i < modLines.size(); i++) {
+            if (SkippedLine(modLines[i]))
+                continue;
+            std::string key = wholeLineKey ? LineKey(modLines[i]) : MergeKey(modLines[i]);
+            if (key.empty())
+                continue;
+            std::map<std::string, size_t>::iterator it = index.find(key);
+            if (it != index.end()) {
+                if (lines[it->second] != modLines[i])
+                    changed = true;
+                lines[it->second] = modLines[i];
+            } else {
+                index[key] = lines.size();
+                lines.push_back(modLines[i]);
+                changed = true;
+            }
+        }
+    }
+    if (!changed)
+        return false;
+
+    if (mkdir(outFolder.c_str(), 0755) != 0 && errno != EEXIST) {
+        fprintf(stderr, "modloader: cannot create %s: %s\n", outFolder.c_str(), strerror(errno));
+        return false;
+    }
+
+    std::string path = outFolder + "/" + MergedName(gamePath);
+    std::string temporary = path + ".tmp";
+    FILE *file = fopen(temporary.c_str(), "wb");
+    if (!file) {
+        fprintf(stderr, "modloader: cannot write %s: %s\n", temporary.c_str(), strerror(errno));
+        return false;
+    }
+    bool ok = true;
+    for (size_t i = 0; i < lines.size() && ok; i++) {
+        if (fwrite(lines[i].data(), 1, lines[i].size(), file) != lines[i].size() || fputc('\n', file) == EOF)
+            ok = false;
+    }
+    if (fclose(file) != 0)
+        ok = false;
+    if (!ok || rename(temporary.c_str(), path.c_str()) != 0) {
+        fprintf(stderr, "modloader: cannot put %s in place: %s\n", path.c_str(), strerror(errno));
+        unlink(temporary.c_str());
+        return false;
+    }
+    outPath = path;
+    return true;
+}
+
 }  // namespace
 
 void PortModLoaderInitialise()
@@ -354,6 +559,7 @@ void PortModLoaderInitialise()
     mods.byPath.clear();
     mods.byBase.clear();
     mods.models.clear();
+    mods.merge.clear();
     mods.image.clear();
     mods.ready = false;
 
@@ -398,8 +604,18 @@ void PortModLoaderInitialise()
         }
 
         std::string gamePath = GamePathOf(rel);
-        if (!gamePath.empty())
+        if (gamePath.empty()) {
+            // a mod's own layout isn't the game's: a data file at the mod's
+            // root is the game's data file, which PC modloader also accepts
+            std::string dataPath = "data/" + lower;
+            if (MergeableFile(dataPath))
+                gamePath = dataPath;
+        }
+        if (!gamePath.empty()) {
             mods.byPath[gamePath] = files[i];
+            if (MergeableFile(gamePath))
+                mods.merge[gamePath].push_back(files[i]);
+        }
         // a mod's own layout isn't the game's: match the file name too, as PC
         // modloader does for the folders that don't mirror the game's
         mods.byBase[lower] = files[i];
@@ -425,12 +641,32 @@ void PortModLoaderInitialise()
         modelsFolder = base + "/" + modelsFolder;
     std::string primary = modelsFolder + "/modloader.img";
 
+    // data files a mod ships only lines of: merge them into the game's file and
+    // hand the game the merged copy (PC modloader's std.data)
+    int merged = 0;
+    if (!mods.merge.empty()) {
+        std::string dataFolder = modelsFolder + "/modloader_data";
+        for (std::map<std::string, std::vector<std::string> >::iterator it = mods.merge.begin();
+             it != mods.merge.end(); ++it) {
+            std::string path;
+            if (MergeDataFile(base, it->first, it->second, dataFolder, path)) {
+                mods.byPath[it->first] = path;
+                merged++;
+            } else {
+                // no mod line differed: the game's own file is already right,
+                // and a partial mod file must not replace it
+                mods.byPath.erase(it->first);
+            }
+        }
+    }
+
     if (mods.models.empty()) {
         // a previous start's image must not keep loading mods the player removed
         RemoveOldImage(primary);
         mods.ready = true;
         if (!files.empty())
-            fprintf(stderr, "modloader: %d files, no models to pack\n", (int)files.size());
+            fprintf(stderr, "modloader: %d files, %d data file%s merged, no models to pack\n",
+                    (int)files.size(), merged, merged == 1 ? "" : "s");
         if (plugins > 0)
             fprintf(stderr, "modloader: %d PC .asi/CLEO plugin%s skipped (x86 Windows code cannot run on arm64)\n",
                     plugins, plugins == 1 ? "" : "s");
@@ -451,7 +687,8 @@ void PortModLoaderInitialise()
     }
 
     mods.ready = true;
-    fprintf(stderr, "modloader: %d files, %d models%s%s\n", (int)files.size(), (int)mods.models.size(),
+    fprintf(stderr, "modloader: %d files, %d models, %d data file%s merged%s%s\n", (int)files.size(),
+            (int)mods.models.size(), merged, merged == 1 ? "" : "s",
             mods.image.empty() ? "" : ", image ", mods.image.empty() ? "" : mods.image.c_str());
     if (plugins > 0)
         fprintf(stderr, "modloader: %d PC .asi/CLEO plugin%s skipped (x86 Windows code cannot run on arm64)\n", plugins,
@@ -476,8 +713,16 @@ const char *PortModLoaderFile(const char *path)
     // the image the scan itself writes is never a mod's replacement
     if (key == "models/modloader.img")
         return NULL;
+    if (key.compare(0, 21, "models/modloader_data") == 0)
+        return NULL;
     if (!mods.image.empty() && key == Normalise(mods.image))
         return NULL;
+
+    // a merged data file: only the merged copy, never a mod's partial file
+    if (MergeableFile(key)) {
+        std::map<std::string, std::string>::const_iterator merged = mods.byPath.find(key);
+        return merged != mods.byPath.end() ? merged->second.c_str() : NULL;
+    }
 
     std::map<std::string, std::string>::const_iterator it = mods.byPath.find(key);
     if (it != mods.byPath.end())

@@ -8,6 +8,8 @@
 // wine). Here the channel's state is under a mutex and the wait is on a condition, so it can't miss the end.
 #include "platform.h"
 
+#include "modloader.h"
+
 #include "IOP/cdstream/CdStream.h"
 
 #include <errno.h>
@@ -145,7 +147,12 @@ int CdStreamOpen(const char *pFilename, bool)
             break;
     if (i == MAX_CDIMAGES)
         return 0;
-    imageFiles[i] = open(ResolvePath(pFilename).c_str(), O_RDONLY);
+    std::string path = ResolvePath(pFilename);
+    // a mod may ship an IMG (or replace gta3.img): PC modloader's std.img does
+    // this for the archives gta.dat names
+    if (const char *mod = PortModLoaderFile(pFilename))
+        path = mod;
+    imageFiles[i] = open(path.c_str(), O_RDONLY);
     if (imageFiles[i] < 0)
         return 0;
     strncpy(gCdImageNames[i], pFilename, sizeof(gCdImageNames[i]) - 1);
