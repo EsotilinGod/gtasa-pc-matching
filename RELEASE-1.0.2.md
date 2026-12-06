@@ -2,11 +2,12 @@
 
 **This is the first stage of porting PC Mod Loader's features to the Android
 port.** The `.asi` itself cannot be ported — it is a 32-bit Windows DLL — so
-the port reimplements its behaviour in the platform layer. 1.0.2 adds the two
+the port reimplements its behaviour in the platform layer. 1.0.2 adds the
 pieces that make most PC mods work:
 
 1. **data-file merging** (PC modloader's `std.data`);
-2. **mod `.img` archives** (PC modloader's `std.img`).
+2. **mod `.img` archives** (PC modloader's `std.img`);
+3. **`modloader.ini`** load priority and the mod disable list.
 
 The APK still contains **no game assets**. You supply your own PC GTA San
 Andreas 1.0 folder.
@@ -116,7 +117,8 @@ GTA-SA/modloader/Map/models/new.img
 - Flat data files are merged line by line.
 - Other files the game opens by name are opened from the mod.
 - Mod `.img` files are opened instead of the game's.
-- Later folders win when two mods touch the same file or line.
+- A higher `modloader.ini` priority loads later, so it wins; otherwise the
+  later folder name wins.
 - Extract `.zip`/`.rar`/`.7z` first, and restart after changing mods.
 
 ---
