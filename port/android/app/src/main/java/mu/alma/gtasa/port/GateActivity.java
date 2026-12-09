@@ -578,6 +578,7 @@ public class GateActivity extends Activity {
         out.append("resolution=").append(size[0]).append('x').append(size[1]).append('\n');
         out.append("fullscreen=").append(fullscreenSwitch.isChecked() ? 1 : 0).append('\n');
         out.append("renderer=").append(LauncherSettings.RENDERER).append('\n');
+        out.append("touchpad=").append(controlsSwitch.isChecked() ? "on" : "off").append('\n');
         out.append("audio=").append(soundSwitch.isChecked() ? "on" : "off").append('\n');
         try {
             FileWriter writer = new FileWriter(new File(getFilesDir(), "launcher.conf"));

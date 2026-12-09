@@ -176,6 +176,7 @@ static void read_launcher_conf(const char *internal, char *game_dir, size_t game
     unsetenv("GTASA_PORT_WINDOWED");
     unsetenv("GTASA_RENDERER");
     unsetenv("GTASA_PORT_AUDIO");
+    unsetenv("GTASA_DISABLE_TOUCHPAD");
 
     snprintf(path, sizeof(path), "%s/launcher.conf", internal);
     file = fopen(path, "r");
@@ -208,6 +209,8 @@ static void read_launcher_conf(const char *internal, char *game_dir, size_t game
             setenv("GTASA_PORT_WINDOWED", "1", 1);
         else if (!strcmp(key, "renderer") && *value)
             setenv("GTASA_RENDERER", value, 1);
+        else if (!strcmp(key, "touchpad") && !strcmp(value, "off"))
+            setenv("GTASA_DISABLE_TOUCHPAD", "1", 1);
         else if (!strcmp(key, "audio") && !strcmp(value, "off"))
             setenv("GTASA_PORT_AUDIO", "off", 1);
     }

@@ -510,9 +510,9 @@ bool PortWindowInitialise()
     pumpTrace = getenv("GTASA_PORT_TRACE") != NULL;
     StartTestPads();
 #if defined(__ANDROID__)
-    // The on-screen pad is always a pad, never a keyboard: the game starts in its console (joypad) mode even with no
-    // controller plugged in, and the overlay feeds this one through JNI (TouchControlsView).
-    PortVirtualPadAttach();
+    // Without the overlay, let the game select its physical input devices.
+    if (!getenv("GTASA_DISABLE_TOUCHPAD"))
+        PortVirtualPadAttach();
 #endif
     // the game reads keys, not text (osw.cpp has no WM_CHAR): no input method in between
     SDL_StopTextInput();
