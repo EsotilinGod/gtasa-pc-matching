@@ -82,8 +82,14 @@ typedef intptr_t s_native;
 #define DEFAULT_SCREEN_HEIGHT 480
 #define DEFAULT_HUD_WIDTH 640.0f
 #define DEFAULT_HUD_HEIGHT 448.0f
-#define HUD_MULT_X ((float)RsGlobal.screenWidth / DEFAULT_HUD_WIDTH)
+#define HUD_LAYOUT_MULT_X ((float)RsGlobal.screenWidth / DEFAULT_HUD_WIDTH)
+#define HUD_MULT_X HUD_LAYOUT_MULT_X
 #define HUD_MULT_Y ((float)RsGlobal.screenHeight / DEFAULT_HUD_HEIGHT)
+#if defined(__ANDROID__)
+// The in-game HUD keeps its 16:9 proportions on wider screens.
+#define HUD_WIDESCREEN_WIDTH (SCREEN_HEIGHT * (16.0f / 9.0f))
+#define HUD_ASPECT_MULT_X ((SCREEN_WIDTH > HUD_WIDESCREEN_WIDTH ? HUD_WIDESCREEN_WIDTH : SCREEN_WIDTH) / DEFAULT_HUD_WIDTH)
+#endif
 #define SCALE_HUD_X(x) ((x) * HUD_MULT_X)
 #define SCALE_HUD_Y(y) ((y) * HUD_MULT_Y)
 #define HUD_X(x) (SCALE_HUD_X(x))

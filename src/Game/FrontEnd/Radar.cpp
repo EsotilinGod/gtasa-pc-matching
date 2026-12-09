@@ -44,6 +44,12 @@
 #include <stdio.h>
 #include "../Core/ModelIds.h"
 
+#if defined(__ANDROID__)
+// Only the in-game radar changes scale. The pause map and its cursor still share the frontend coordinates.
+#undef HUD_MULT_X
+#define HUD_MULT_X (FrontEndMenuManager.DisplayingMap ? HUD_LAYOUT_MULT_X : HUD_ASPECT_MULT_X)
+#endif
+
 // in the reverse of the original's .bss order (ba8300-ba86bb), as the precompiled header lays out the last defined
 // first
 UInt16 CRadar::MapLegendCounter;

@@ -2,6 +2,9 @@
 // the original's file works out Camera.h's constants at startup (8546d0, #383)
 #include "../Core/Camera.h"
 #include "../FrontEnd/Frontend.h"
+#if defined(__ANDROID__)
+#include "../skeleton/skeleton.h"
+#endif
 
 int32 CDraw::Drawn;
 int32 CDraw::NotDrawn;
@@ -28,6 +31,14 @@ void CDraw::SetFOV(float fFOV)
 
 float CDraw::CalculateAspectRatio()
 {
+#if defined(__ANDROID__)
+    // Use the game's render resolution, including reduced-resolution modes.
+    if (RsGlobal.screenWidth > 0 && RsGlobal.screenHeight > 0)
+    {
+        ms_fAspectRatio = SCREEN_WIDTH / SCREEN_HEIGHT;
+        return ms_fAspectRatio;
+    }
+#endif
     if (FrontEndMenuManager.m_PrefsUseWideScreen)
     {
         // both arms are the same, but the original still reads m_WideScreenOn on this path, which only identical arms

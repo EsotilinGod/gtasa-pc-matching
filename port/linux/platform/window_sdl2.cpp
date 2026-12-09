@@ -593,6 +593,15 @@ int PortWindowGetVideoModes(PortVideoMode *modes, int maxModes)
         desktop.h = 600;
         desktop.refresh_rate = 60;
     }
+#if defined(__ANDROID__)
+    // SDL supplies the panel's mode. Admit the launcher's proportional render size before filling the standard list.
+    const char *wanted = getenv("GTASA_PORT_VIDEOMODE");
+    int width, height;
+    char suffix;
+    if (wanted && sscanf(wanted, "%dx%d%c", &width, &height, &suffix) == 2 &&
+        width <= desktop.w && height <= desktop.h)
+        AddMode(modes, count, maxModes, width, height, desktop.refresh_rate);
+#endif
     int total = SDL_GetNumDisplayModes(display);
     for (int i = 0; i < total; i++) {
         SDL_DisplayMode mode;

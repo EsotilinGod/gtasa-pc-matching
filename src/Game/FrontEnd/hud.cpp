@@ -63,6 +63,11 @@ int IsInRange10To15(int n) // real name unknown: named from what it does; nothin
 #include "../Core/ModelIds.h"
 #include "../Control/replay.h"
 
+#if defined(__ANDROID__)
+#undef HUD_MULT_X
+#define HUD_MULT_X HUD_ASPECT_MULT_X
+#endif
+
 // Android has eight big-message rows where this build has seven (messages.h has BIG_MESSAGE_5 to 7): its BIG_MESSAGE_8
 // is a row of its own (drawn at the top of the screen), while this build's row 6 is its BIG_MESSAGE_7 (value 6 in
 // libGTASA's DWARF, messages.h:67, and drawn the same way at y 60). NUM_BIG_MESSAGE_ROWS follows BIG_MESSAGE_7 here,
@@ -1464,7 +1469,7 @@ void CHud::DrawScriptText(Bool8 bBeforeFade)
             if (CTheScripts::IntroTextLines[loop].ScriptTextBeforeFade == bBeforeFade)
             {
                 CFont::SetScale(CTheScripts::IntroTextLines[loop].ScriptTextXScale *
-                                    HUD_MULT_X,
+                                    HUD_LAYOUT_MULT_X,
                                 CTheScripts::IntroTextLines[loop].ScriptTextYScale *
                                     HUD_MULT_Y * 0.5f);
                 CFont::SetColor(CTheScripts::IntroTextLines[loop].ScriptTextColor);
@@ -1479,9 +1484,9 @@ void CHud::DrawScriptText(Bool8 bBeforeFade)
                     CFont::SetOrientation(FO_LEFT);
 
                 CFont::SetWrapx(CTheScripts::IntroTextLines[loop].ScriptTextWrapX *
-                                HUD_MULT_X);
+                                HUD_LAYOUT_MULT_X);
                 CFont::SetCentreSize(CTheScripts::IntroTextLines[loop].ScriptTextCentreSize *
-                                     HUD_MULT_X);
+                                     HUD_LAYOUT_MULT_X);
                 CFont::SetBackground(CTheScripts::IntroTextLines[loop].ScriptTextBackgrnd, false);
                 CFont::SetBackgroundColor(CTheScripts::IntroTextLines[loop].ScriptTextBackgrndColor);
                 CFont::SetProportional(CTheScripts::IntroTextLines[loop].ScriptTextProportional);
@@ -1503,7 +1508,7 @@ void CHud::DrawScriptText(Bool8 bBeforeFade)
 
                 CFont::PrintString(
                     RsGlobal.screenWidth - (DEFAULT_HUD_WIDTH - CTheScripts::IntroTextLines[loop].ScriptTextAtX) *
-                                               HUD_MULT_X,
+                                               HUD_LAYOUT_MULT_X,
                     RsGlobal.screenHeight - (DEFAULT_HUD_HEIGHT - CTheScripts::IntroTextLines[loop].ScriptTextAtY) *
                                                 HUD_MULT_Y,
                     TempString);
@@ -1564,8 +1569,8 @@ void CHud::DrawSubtitles()
 
             if (CTheScripts::bUseMessageFormatting)
             {
-                CFont::SetCentreSize(CTheScripts::MessageWidth * HUD_MULT_X);
-                CFont::PrintString(CTheScripts::MessageCentre * HUD_MULT_X,
+                CFont::SetCentreSize(CTheScripts::MessageWidth * HUD_LAYOUT_MULT_X);
+                CFont::PrintString(CTheScripts::MessageCentre * HUD_LAYOUT_MULT_X,
                                    HUD_BOTTOM_Y(HUD_SUBTITLE_Y) - SCALE_HUD_Y(2.0f), m_Message);
             }
             else if (bDrawingVitalStats)

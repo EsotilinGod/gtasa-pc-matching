@@ -1594,10 +1594,13 @@ static void HandleEvent(const PortEvent &event)
         windowMinimised = event.down;
         break;
     case PORT_EVENT_RESIZE:
+#if !defined(__ANDROID__)
         if (bRWInitialised && event.x > 0 && event.y > 0) {
             RwRect rect = {0, 0, event.x, event.y};
             RsEventHandler(rsCAMERASIZE, &rect);
         }
+#endif
+        // Android presents the selected render size into the current drawable, which SDL tracks separately.
         break;
     case PORT_EVENT_KEY: {
         RsKeyCodes ck = (RsKeyCodes)event.key;

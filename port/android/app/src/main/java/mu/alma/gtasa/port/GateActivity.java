@@ -331,6 +331,11 @@ public class GateActivity extends Activity {
 
         Set<String> seen = new HashSet<String>();
         addResolution(nativeWidth, nativeHeight, "Native", seen);
+        for (int percent : new int[]{75, 50}) {
+            int width = Math.round(nativeWidth * (percent / 100f));
+            int height = Math.round(nativeHeight * (percent / 100f));
+            addResolution(width, height, "Native " + percent + "%", seen);
+        }
 
         List<int[]> extra = new ArrayList<int[]>();
         if (Build.VERSION.SDK_INT >= 23) {

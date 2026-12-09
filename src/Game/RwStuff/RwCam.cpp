@@ -48,6 +48,11 @@ void CameraSize(RwCamera *camera, RwRect *rect, RwReal viewWindow, RwReal aspect
             raster->height = zRaster->height = rect->h;
         }
 
+#if defined(__ANDROID__)
+        // The resize path can run before CDraw has seen the new dimensions.
+        if (rect->w > 0 && rect->h > 0)
+            aspectRatio = (RwReal)rect->w / (RwReal)rect->h;
+#endif
         if (videoMode.flags & rwVIDEOMODEEXCLUSIVE)
         {
             vw.x = viewWindow;
