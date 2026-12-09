@@ -1,0 +1,130 @@
+name: Android port
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, android-*]
+    paths:
+      - 'port/android/**'
+      - 'port/linux/**'
+      - 'src/**'
+      - 'thirdparty/**'
+      - 'tools/**'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+env:
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
+jobs:
+  apk:
+    name: Build debug APK (arm64-v8a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache SDL2
+        uses: actions/cache@v4
+        with:
+          path: port/android/third_party/SDL2
+          key: sdl2-2.30.9
+
+      - name: Cache OpenAL Soft
+        uses: actions/cache@v4
+        with:
+          path: port/android/third_party/openal
+          key: openal-1.23.1-ndk26-arm64
+
+      - name: Cache EAX header
+        uses: actions/cache@v4
+        with:
+          path: deps/eax40
+          key: eax40-1.6.3
+
+      - name: Fetch SDL2
+        run: sh port/android/tools/fetch-sdl2.sh
+
+      - name: Cache RenderWare headers
+        uses: actions/cache@v4
+        with:
+          path: port/android/third_party/rw36
+          key: rw36-${{ hashFiles('tools/deps-zip.sha256') }}
+
+      - name: Fetch RenderWare headers
+        run: sh port/android/tools/fetch-rw36.sh
+
+      - name: Fetch EAX header
+        run: sh port/android/tools/fetch-eax.sh
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install SDK packages
+        run: |
+          SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          echo "using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;26.1.10909125" \
+            "cmake;3.22.1"
+
+      - name: Fetch OpenAL Soft
+        run: sh port/android/tools/fetch-openal.sh
+
+      - name: Show toolchain
+        run: |
+          java -version
+          SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          "$SDKMANAGER" --list_installed | sed -n '1,40p'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build APK
+        working-directory: port/android
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Verify SDL2 entry point
+        run: |
+          python3 - <<'PY'
+          import subprocess, sys, zipfile
+
+          apk = "port/android/app/build/outputs/apk/debug/app-debug.apk"
+          with zipfile.ZipFile(apk) as z:
+              names = z.namelist()
+              if "lib/arm64-v8a/libSDL2.so" not in names:
+                  sys.exit("APK has no libSDL2.so")
+              member = "lib/arm64-v8a/libmain.so"
+              z.extract(member, "/tmp/apkcheck")
+          symbols = subprocess.check_output(
+              ["readelf", "--dyn-syms", "-W", "/tmp/apkcheck/" + member],
+              text=True,
+          )
+          if "SDL_main" not in symbols:
+              sys.exit("libmain.so is missing the SDL_main export")
+          if "gtasa_main" not in symbols:
+              sys.exit("libmain.so is missing the game (gtasa_main)")
+          size = __import__("os").path.getsize(apk)
+          if size < 4 * 1024 * 1024:
+              sys.exit("APK is only %d bytes: the game was not linked" % size)
+          print("libSDL2.so packaged, SDL_main and gtasa_main exported, APK %d bytes" % size)
+          PY
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtasa-android-apk
+          path: port/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
