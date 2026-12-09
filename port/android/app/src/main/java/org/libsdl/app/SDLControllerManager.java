@@ -821,24 +821,26 @@ class SDLGenericMotionListener_API26 extends SDLGenericMotionListener_API24 {
 
     @Override
     public boolean setRelativeMouseEnabled(boolean enabled) {
-        if (!SDLActivity.isDeXMode() || Build.VERSION.SDK_INT >= 27 /* Android 8.1 (O_MR1) */) {
-            if (enabled) {
-                SDLActivity.getContentView().requestPointerCapture();
-            } else {
-                SDLActivity.getContentView().releasePointerCapture();
-            }
-            mRelativeModeEnabled = enabled;
-            return true;
-        } else {
+        SDLSurface surface = SDLActivity.mSurface;
+        if (!supportsRelativeMouse() || surface == null) {
             return false;
         }
+        return surface.post(() -> {
+            mRelativeModeEnabled = enabled;
+            if (enabled) {
+                reclaimRelativeMouseModeIfNeeded();
+            } else {
+                surface.releasePointerCapture();
+            }
+        });
     }
 
     @Override
-    public void reclaimRelativeMouseModeIfNeeded()
-    {
-        if (mRelativeModeEnabled && !SDLActivity.isDeXMode()) {
-            SDLActivity.getContentView().requestPointerCapture();
+    public void reclaimRelativeMouseModeIfNeeded() {
+        SDLSurface surface = SDLActivity.mSurface;
+        if (mRelativeModeEnabled && surface != null && surface.hasWindowFocus()
+                && !surface.hasPointerCapture()) {
+            surface.requestPointerCapture();
         }
     }
 

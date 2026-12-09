@@ -12,6 +12,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLSurface;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -450,6 +451,9 @@ public class TouchControlsView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (SDLSurface.isMouseSource(event.getSource())) {
+            return false;
+        }
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 // A down starts a gesture. Anything still marked held is a touch Android never

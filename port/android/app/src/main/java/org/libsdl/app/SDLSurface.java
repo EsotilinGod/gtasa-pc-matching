@@ -40,6 +40,17 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     // Is SurfaceView ready for rendering
     public boolean mIsSurfaceReady;
 
+    private static final int MOUSE_BUTTONS = MotionEvent.BUTTON_PRIMARY | MotionEvent.BUTTON_SECONDARY
+            | MotionEvent.BUTTON_TERTIARY | MotionEvent.BUTTON_BACK | MotionEvent.BUTTON_FORWARD;
+
+    private int mouseButtons;
+    private float mouseRemainderX, mouseRemainderY;
+
+    public static boolean isMouseSource(int source) {
+        return (source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
+                || (source & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE;
+    }
+
     // Startup
     public SDLSurface(Context context) {
         super(context);
@@ -54,7 +65,12 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         mDisplay = ((WindowManager)context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay();
         mSensorManager = (SensorManager)context.getSystemService(Context.SENSOR_SERVICE);
 
-        setOnGenericMotionListener(SDLActivity.getMotionListener());
+        setOnGenericMotionListener((view, event) -> {
+            if (isMouseSource(event.getSource())) {
+                return handleMouse(event, event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE));
+            }
+            return SDLActivity.getMotionListener().onGenericMotion(view, event);
+        });
 
         // Some arbitrary defaults to avoid a potential division by zero
         mWidth = 1.0f;
@@ -64,6 +80,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     }
 
     public void handlePause() {
+        resetMouseInput();
         enableSensor(Sensor.TYPE_ACCELEROMETER, false);
     }
 
@@ -214,26 +231,8 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
             touchDevId -= 1;
         }
 
-        // 12290 = Samsung DeX mode desktop mouse
-        // 12290 = 0x3002 = 0x2002 | 0x1002 = SOURCE_MOUSE | SOURCE_TOUCHSCREEN
-        // 0x2   = SOURCE_CLASS_POINTER
-        if (event.getSource() == InputDevice.SOURCE_MOUSE || event.getSource() == (InputDevice.SOURCE_MOUSE | InputDevice.SOURCE_TOUCHSCREEN)) {
-            int mouseButton = 1;
-            try {
-                Object object = event.getClass().getMethod("getButtonState").invoke(event);
-                if (object != null) {
-                    mouseButton = (Integer) object;
-                }
-            } catch(Exception ignored) {
-            }
-
-            // We need to check if we're in relative mouse mode and get the axis offset rather than the x/y values
-            // if we are.  We'll leverage our existing mouse motion listener
-            SDLGenericMotionListener_API12 motionListener = SDLActivity.getMotionListener();
-            x = motionListener.getEventX(event);
-            y = motionListener.getEventY(event);
-
-            SDLActivity.onNativeMouse(mouseButton, action, x, y, motionListener.inRelativeMode());
+        if (isMouseSource(event.getSource())) {
+            return handleMouse(event, event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE));
         } else {
             switch(action) {
                 case MotionEvent.ACTION_MOVE:
@@ -362,44 +361,85 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         }
     }
 
-    // Captured pointer events for API 26.
-    public boolean onCapturedPointerEvent(MotionEvent event)
-    {
+    private boolean handleMouse(MotionEvent event, boolean captured) {
         int action = event.getActionMasked();
-
-        float x, y;
-        switch (action) {
-            case MotionEvent.ACTION_SCROLL:
-                x = event.getAxisValue(MotionEvent.AXIS_HSCROLL, 0);
-                y = event.getAxisValue(MotionEvent.AXIS_VSCROLL, 0);
-                SDLActivity.onNativeMouse(0, action, x, y, false);
-                return true;
-
-            case MotionEvent.ACTION_HOVER_MOVE:
-            case MotionEvent.ACTION_MOVE:
-                x = event.getX(0);
-                y = event.getY(0);
-                SDLActivity.onNativeMouse(0, action, x, y, true);
-                return true;
-
-            case MotionEvent.ACTION_BUTTON_PRESS:
-            case MotionEvent.ACTION_BUTTON_RELEASE:
-
-                // Change our action value to what SDL's code expects.
-                if (action == MotionEvent.ACTION_BUTTON_PRESS) {
-                    action = MotionEvent.ACTION_DOWN;
-                } else { /* MotionEvent.ACTION_BUTTON_RELEASE */
-                    action = MotionEvent.ACTION_UP;
-                }
-
-                x = event.getX(0);
-                y = event.getY(0);
-                int button = event.getButtonState();
-
-                SDLActivity.onNativeMouse(button, action, x, y, true);
-                return true;
+        if (action == MotionEvent.ACTION_CANCEL) {
+            resetMouseInput();
+            return true;
         }
 
-        return false;
+        boolean legacyRelative = !captured && Build.VERSION.SDK_INT < 26
+                && SDLActivity.getMotionListener().inRelativeMode();
+        if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE) {
+            if (captured || legacyRelative) {
+                int xAxis = captured ? MotionEvent.AXIS_X : MotionEvent.AXIS_RELATIVE_X;
+                int yAxis = captured ? MotionEvent.AXIS_Y : MotionEvent.AXIS_RELATIVE_Y;
+                for (int i = 0; i < event.getHistorySize(); i++) {
+                    mouseRemainderX += event.getHistoricalAxisValue(xAxis, i);
+                    mouseRemainderY += event.getHistoricalAxisValue(yAxis, i);
+                }
+                mouseRemainderX += event.getAxisValue(xAxis);
+                mouseRemainderY += event.getAxisValue(yAxis);
+
+                // SDL's Android JNI truncates each motion to whole counts.
+                int dx = (int) mouseRemainderX;
+                int dy = (int) mouseRemainderY;
+                mouseRemainderX -= dx;
+                mouseRemainderY -= dy;
+                if (dx != 0 || dy != 0) {
+                    SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, dx, dy, true);
+                }
+            } else {
+                SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, event.getX(), event.getY(), false);
+            }
+        } else if (action == MotionEvent.ACTION_SCROLL) {
+            SDLActivity.onNativeMouse(0, action, event.getAxisValue(MotionEvent.AXIS_HSCROLL),
+                    event.getAxisValue(MotionEvent.AXIS_VSCROLL), false);
+        } else if (action == MotionEvent.ACTION_HOVER_ENTER && Build.VERSION.SDK_INT >= 26 && !captured) {
+            SDLActivity.getMotionListener().reclaimRelativeMouseModeIfNeeded();
+        }
+
+        if (action != MotionEvent.ACTION_HOVER_EXIT) {
+            boolean relative = captured || legacyRelative;
+            sendMouseButtons(event.getButtonState() & MOUSE_BUTTONS, relative,
+                    relative ? 0 : event.getX(), relative ? 0 : event.getY());
+        }
+        return true;
+    }
+
+    private void sendMouseButtons(int buttons, boolean relative, float x, float y) {
+        int changed = buttons ^ mouseButtons;
+        while (changed != 0) {
+            // SDL translates one changed bit per call. Preserve both buttons when aiming and firing together.
+            int button = Integer.lowestOneBit(changed);
+            mouseButtons ^= button;
+            int action = (buttons & button) != 0 ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_UP;
+            SDLActivity.onNativeMouse(mouseButtons, action, x, y, relative);
+            changed ^= button;
+        }
+    }
+
+    private void resetMouseInput() {
+        sendMouseButtons(0, true, 0, 0);
+        mouseRemainderX = mouseRemainderY = 0;
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (!hasWindowFocus) {
+            resetMouseInput();
+        }
+    }
+
+    @Override
+    public void onPointerCaptureChange(boolean hasCapture) {
+        super.onPointerCaptureChange(hasCapture);
+        resetMouseInput();
+    }
+
+    @Override
+    public boolean onCapturedPointerEvent(MotionEvent event) {
+        return handleMouse(event, true);
     }
 }

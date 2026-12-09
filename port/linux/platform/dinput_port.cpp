@@ -112,9 +112,11 @@ public:
         if (acquired)
             return DI_NOEFFECT;
         acquired = true;
+#if !defined(__ANDROID__)
         exclusive = (cooperativeFlags & DISCL_EXCLUSIVE) != 0;
         if (exclusive)
             PortWindowSetRelativeMouse(true);
+#endif
         return DI_OK;
     }
     HRESULT STDMETHODCALLTYPE GetDeviceState(DWORD size, LPVOID data)
@@ -133,6 +135,7 @@ public:
         return DI_OK;
     }
 
+#if !defined(__ANDROID__)
 protected:
     void Released()
     {
@@ -143,6 +146,7 @@ protected:
 
 private:
     bool exclusive;
+#endif
 };
 
 // ---- a game controller ----

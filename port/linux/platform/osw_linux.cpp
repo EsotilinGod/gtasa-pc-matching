@@ -381,6 +381,13 @@ RwBool psInitialize()
     gGameState = GS_START_UP;
 
     FrontEndMenuManager.LoadSettings();
+#if defined(__ANDROID__)
+    // A settings file from a touch session may still select gamepad aiming.
+    if (getenv("GTASA_DISABLE_TOUCHPAD")) {
+        FrontEndMenuManager.m_ControlMethod = CONTROL_METHOD_MOUSE_KEYBOARD;
+        CCamera::m_bUseMouse3rdPerson = true;
+    }
+#endif
     TheText.Unload(false);
     return TRUE;
 }
@@ -1517,6 +1524,17 @@ extern "C" void gtaTranslateShiftKey(RsKeyCodes *ck, int down)
         RsKeyboardEventHandler(rsKEYUP, ck);
 }
 
+#if defined(__ANDROID__)
+static void UpdateAndroidMouseCapture(bool active)
+{
+    static bool captured = false;
+    if (active != captured) {
+        PortWindowSetRelativeMouse(active);
+        captured = active;
+    }
+}
+#endif
+
 // MainWndProc's cases, for the window layer's events
 static void HandleEvent(const PortEvent &event)
 {
@@ -1528,6 +1546,9 @@ static void HandleEvent(const PortEvent &event)
         if (getenv("GTASA_PORT_TRACE"))
             fprintf(stderr, "SDL2: focus %s\n", event.down ? "gained" : "lost");  // #4681
         if (!event.down) {
+#if defined(__ANDROID__)
+            UpdateAndroidMouseCapture(false);
+#endif
             AudioEngine.PauseAllSounds();
             ForegroundApp = FALSE;
             RsEventHandler(rsACTIVATE, (void *)FALSE);
@@ -1877,6 +1898,9 @@ int main(int argc, char **argv)
             if (trace && gGameState != lastState)
                 fprintf(stderr, "game state %u\n", (unsigned)(lastState = gGameState));
 #if defined(__ANDROID__)
+            UpdateAndroidMouseCapture(gGameState == GS_PLAYING_GAME && !FrontEndMenuManager.m_field5c &&
+                                      FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD);
+
             // The on-screen pad follows the game: on foot, in a vehicle, or in a menu. Only changes cross into Java;
             // SDL_AndroidSendMessage posts them to GameActivity.onUnhandledMessage.
             {
