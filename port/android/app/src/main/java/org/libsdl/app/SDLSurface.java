@@ -43,8 +43,15 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     private static final int MOUSE_BUTTONS = MotionEvent.BUTTON_PRIMARY | MotionEvent.BUTTON_SECONDARY
             | MotionEvent.BUTTON_TERTIARY | MotionEvent.BUTTON_BACK | MotionEvent.BUTTON_FORWARD;
 
+    private static final int RIGHT_MOUSE_RELEASE_DELAY_MS = 50;
+
     private int mouseButtons;
     private float mouseRemainderX, mouseRemainderY;
+    private boolean rightMouseReleasePending;
+    private final Runnable releaseRightMouseButton = () -> {
+        rightMouseReleasePending = false;
+        sendMouseButtons(mouseButtons & ~MotionEvent.BUTTON_SECONDARY, true, 0, 0);
+    };
 
     public static boolean isMouseSource(int source) {
         return (source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
@@ -400,11 +407,40 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         }
 
         if (action != MotionEvent.ACTION_HOVER_EXIT) {
-            boolean relative = captured || legacyRelative;
-            sendMouseButtons(event.getButtonState() & MOUSE_BUTTONS, relative,
-                    relative ? 0 : event.getX(), relative ? 0 : event.getY());
+            updateMouseButtons(event, captured || legacyRelative);
         }
         return true;
+    }
+
+    private void updateMouseButtons(MotionEvent event, boolean relative) {
+        int buttons = event.getButtonState() & MOUSE_BUTTONS;
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_BUTTON_PRESS) {
+            buttons |= event.getActionButton() & MOUSE_BUTTONS;
+        } else if (action == MotionEvent.ACTION_BUTTON_RELEASE) {
+            buttons &= ~event.getActionButton();
+        }
+
+        int right = MotionEvent.BUTTON_SECONDARY;
+        if (!relative || (buttons & right) != 0) {
+            cancelRightMouseRelease();
+        } else if ((mouseButtons & right) != 0) {
+            // Ignore brief gaps in a held aim. Further events with the button up must not extend the delay.
+            if (!rightMouseReleasePending) {
+                rightMouseReleasePending = postDelayed(releaseRightMouseButton, RIGHT_MOUSE_RELEASE_DELAY_MS);
+            }
+            if (rightMouseReleasePending) {
+                buttons |= right;
+            }
+        }
+        sendMouseButtons(buttons, relative, relative ? 0 : event.getX(), relative ? 0 : event.getY());
+    }
+
+    private void cancelRightMouseRelease() {
+        if (rightMouseReleasePending) {
+            removeCallbacks(releaseRightMouseButton);
+            rightMouseReleasePending = false;
+        }
     }
 
     private void sendMouseButtons(int buttons, boolean relative, float x, float y) {
@@ -420,6 +456,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     }
 
     private void resetMouseInput() {
+        cancelRightMouseRelease();
         sendMouseButtons(0, true, 0, 0);
         mouseRemainderX = mouseRemainderY = 0;
     }
