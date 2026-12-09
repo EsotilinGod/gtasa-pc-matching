@@ -241,7 +241,7 @@ CLEO scripts have the same problem.
 | Fullscreen | Hide the system bars and use the whole display. |
 | Driver | OpenGL ES 2 (system driver). Vulkan is not compiled in. |
 | Sound | On: OpenAL/OpenSL ES output. Off: silent null backend, for devices whose audio output freezes. |
-| On-screen controls | Show or hide the touch pad. |
+| On-screen controls | Show the touch pad when no physical keyboard, mouse, or gamepad is connected. Off keeps it hidden. |
 | Button size | 70% to 140%. |
 | Opacity | 20% to 100%. |
 | Look sensitivity | 30% to 250%. |

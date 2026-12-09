@@ -38,6 +38,16 @@
 
 extern int gtasa_main(int argc, char **argv);
 
+extern void PortSetPhysicalInputDevices(int keyboard, int mouse, int gamepad);
+
+JNIEXPORT void JNICALL Java_mu_alma_gtasa_port_GameActivity_nativeSetPhysicalInputDevices(
+    JNIEnv *env, jclass clazz, jboolean keyboard, jboolean mouse, jboolean gamepad)
+{
+    (void)env;
+    (void)clazz;
+    PortSetPhysicalInputDevices(keyboard, mouse, gamepad);
+}
+
 /* The touch overlay's virtual game controller (platform/window_sdl2.cpp). The pad is
  * attached when the window starts; these two calls move its sticks and press its
  * buttons, so the game runs in its console mode without a physical controller. */

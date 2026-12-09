@@ -455,7 +455,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         }
     }
 
-    private void resetMouseInput() {
+    public void resetMouseInput() {
         cancelRightMouseRelease();
         sendMouseButtons(0, true, 0, 0);
         mouseRemainderX = mouseRemainderY = 0;

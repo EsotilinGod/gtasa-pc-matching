@@ -162,6 +162,9 @@ int PortPadEnumerate();
 bool PortPadGetInfo(int pad, PortPadInfo *info);
 // false once it has been unplugged
 bool PortPadGetState(int pad, PortPadState *state);
+#if defined(__ANDROID__)
+bool PortHasPhysicalGamepad();
+#endif
 // what the camera's raster shows when the frame ends (RwCameraShowRaster): the GL context's swap
 void PortWindowSwap(bool vsync);
 // The renderer's GL ES 2.0 context on the window (24-bit depth, 8-bit stencil): false for the headless layer

@@ -20,6 +20,7 @@
 #include <rwplcore.h>
 
 #if defined(__ANDROID__)
+#include <SDL_atomic.h>
 #include <SDL_system.h>
 #endif
 
@@ -363,6 +364,36 @@ static void InitialiseLanguage()
     TheText.Load(false);
 }
 
+#if defined(__ANDROID__)
+enum AndroidPhysicalInput {
+    ANDROID_KEYBOARD = 1,
+    ANDROID_MOUSE = 2,
+    ANDROID_GAMEPAD = 4
+};
+
+static SDL_atomic_t physicalInputDevices;
+
+extern "C" void PortSetPhysicalInputDevices(int keyboard, int mouse, int gamepad)
+{
+    SDL_AtomicSet(&physicalInputDevices, (keyboard ? ANDROID_KEYBOARD : 0) | (mouse ? ANDROID_MOUSE : 0) |
+                                        (gamepad ? ANDROID_GAMEPAD : 0));
+}
+
+static int AndroidInputDevices(bool sdlGamepad)
+{
+    return SDL_AtomicGet(&physicalInputDevices) | (sdlGamepad ? ANDROID_GAMEPAD : 0);
+}
+
+static void SelectAndroidControlMethod(int devices, bool touchEnabled)
+{
+    // A mouse needs the PC camera. With no mouse, a gamepad takes priority over a keyboard alone.
+    const bool useGamepad = !(devices & ANDROID_MOUSE) &&
+                            ((devices & ANDROID_GAMEPAD) || (!devices && touchEnabled));
+    FrontEndMenuManager.m_ControlMethod = useGamepad ? CONTROL_METHOD_JOYPAD : CONTROL_METHOD_MOUSE_KEYBOARD;
+    CCamera::m_bUseMouse3rdPerson = !useGamepad;
+}
+#endif
+
 RwBool psInitialize()
 {
     PsGlobal.lastMousePos.y = 0.0f;
@@ -382,11 +413,7 @@ RwBool psInitialize()
 
     FrontEndMenuManager.LoadSettings();
 #if defined(__ANDROID__)
-    // A settings file from a touch session may still select gamepad aiming.
-    if (getenv("GTASA_DISABLE_TOUCHPAD")) {
-        FrontEndMenuManager.m_ControlMethod = CONTROL_METHOD_MOUSE_KEYBOARD;
-        CCamera::m_bUseMouse3rdPerson = true;
-    }
+    SelectAndroidControlMethod(AndroidInputDevices(false), !getenv("GTASA_DISABLE_TOUCHPAD"));
 #endif
     TheText.Unload(false);
     return TRUE;
@@ -1872,6 +1899,10 @@ int main(int argc, char **argv)
         FrontEndMenuManager.SaveSettings();
     }
 
+#if defined(__ANDROID__)
+    int lastInputDevices = -1;
+    const bool touchEnabled = !getenv("GTASA_DISABLE_TOUCHPAD");
+#endif
     while (true) {
         pos.x = RsGlobal.screenWidth * 0.5f;
         pos.y = RsGlobal.screenHeight * 0.5f;
@@ -1898,11 +1929,16 @@ int main(int argc, char **argv)
             if (trace && gGameState != lastState)
                 fprintf(stderr, "game state %u\n", (unsigned)(lastState = gGameState));
 #if defined(__ANDROID__)
+            const bool sdlGamepad = PortHasPhysicalGamepad();
+            const int devices = AndroidInputDevices(sdlGamepad);
+            if (devices != lastInputDevices) {
+                SelectAndroidControlMethod(devices, touchEnabled);
+                lastInputDevices = devices;
+            }
             UpdateAndroidMouseCapture(gGameState == GS_PLAYING_GAME && !FrontEndMenuManager.m_field5c &&
                                       FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD);
 
-            // The on-screen pad follows the game: on foot, in a vehicle, or in a menu. Only changes cross into Java;
-            // SDL_AndroidSendMessage posts them to GameActivity.onUnhandledMessage.
+            // Report the touch layout and SDL's physical gamepad presence to GameActivity.onUnhandledMessage.
             {
                 static int padState = -1;
                 int now = 0;
@@ -1910,6 +1946,8 @@ int main(int argc, char **argv)
                     now |= 1;
                 if (gGameState == GS_FRONTEND || FrontEndMenuManager.m_field5c)
                     now |= 2;
+                if (sdlGamepad)
+                    now |= 4;
                 if (now != padState) {
                     padState = now;
                     SDL_AndroidSendMessage(0x8001, now);

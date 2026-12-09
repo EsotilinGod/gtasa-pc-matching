@@ -424,6 +424,9 @@ struct Pad
     SDL_Joystick *joystick;
     SDL_GameController *controller;  // or NULL: a joystick SDL has no mapping for
     SDL_JoystickID id;
+#if defined(__ANDROID__)
+    bool virtualDevice;
+#endif
 };
 
 std::vector<Pad> pads;
@@ -1190,6 +1193,9 @@ int PortPadEnumerate()
             continue;
         }
         pad.id = SDL_JoystickInstanceID(pad.joystick);
+#if defined(__ANDROID__)
+        pad.virtualDevice = SDL_JoystickIsVirtual(i);
+#endif
         pads.push_back(pad);
         fprintf(stderr, "SDL2: pad %d: %s (%04x:%04x, type %s), %s\n", (int)pads.size() - 1,
                 SDL_JoystickName(pad.joystick), SDL_JoystickGetVendor(pad.joystick),
@@ -1198,6 +1204,17 @@ int PortPadEnumerate()
     }
     return (int)pads.size();
 }
+
+#if defined(__ANDROID__)
+bool PortHasPhysicalGamepad()
+{
+    for (const Pad &pad : pads) {
+        if (!pad.virtualDevice && SDL_JoystickGetAttached(pad.joystick))
+            return true;
+    }
+    return false;
+}
+#endif
 
 bool PortPadGetInfo(int index, PortPadInfo *info)
 {

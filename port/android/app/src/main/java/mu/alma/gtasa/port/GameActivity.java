@@ -1,22 +1,30 @@
 package mu.alma.gtasa.port;
 
-import android.content.SharedPreferences;
-import android.os.Bundle;
 import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.hardware.input.InputManager;
+import android.os.Bundle;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLSurface;
 
 /**
  * SDL's activity with the on-screen gamepad on top. The launcher (GateActivity)
  * writes the player's settings to SharedPreferences and to launcher.conf, which
  * the native entry point reads before starting the game.
  */
-public class GameActivity extends SDLActivity {
+public class GameActivity extends SDLActivity implements InputManager.InputDeviceListener {
 
+    private InputManager inputManager;
     private TouchControlsView controls;
+    private boolean hasMouse;
+    private boolean hasPhysicalInput;
+    private boolean hasSdlGamepad;
     private AlertDialog missionDialog;
     private boolean missionDialogAnswered;
 
@@ -35,6 +43,73 @@ public class GameActivity extends SDLActivity {
                     new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT));
         }
+
+        if (!mBrokenLibraries) {
+            inputManager = getSystemService(InputManager.class);
+            inputManager.registerInputDeviceListener(this, null);
+            refreshInputDevices();
+        }
+    }
+
+    @Override
+    public void onInputDeviceAdded(int deviceId) {
+        refreshInputDevices();
+    }
+
+    @Override
+    public void onInputDeviceRemoved(int deviceId) {
+        refreshInputDevices();
+    }
+
+    @Override
+    public void onInputDeviceChanged(int deviceId) {
+        refreshInputDevices();
+    }
+
+    private void refreshInputDevices() {
+        boolean keyboard = false;
+        boolean mouse = false;
+        boolean gamepad = false;
+        for (int id : inputManager.getInputDeviceIds()) {
+            InputDevice device = inputManager.getInputDevice(id);
+            if (device == null || device.isVirtual()) {
+                continue;
+            }
+            keyboard |= device.supportsSource(InputDevice.SOURCE_KEYBOARD)
+                    && device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+            mouse |= SDLSurface.isMouseSource(device.getSources());
+            gamepad |= device.supportsSource(InputDevice.SOURCE_GAMEPAD)
+                    || device.supportsSource(InputDevice.SOURCE_JOYSTICK);
+        }
+
+        if (hasMouse && !mouse && mSurface != null) {
+            mSurface.resetMouseInput();
+        }
+        hasMouse = mouse;
+        hasPhysicalInput = keyboard || mouse || gamepad;
+        nativeSetPhysicalInputDevices(keyboard, mouse, gamepad);
+        updateTouchControlsVisibility();
+    }
+
+    private void updateTouchControlsVisibility() {
+        if (controls == null) {
+            return;
+        }
+        int visibility = hasPhysicalInput || hasSdlGamepad ? View.GONE : View.VISIBLE;
+        if (controls.getVisibility() != visibility) {
+            if (visibility == View.GONE) {
+                controls.releaseAll();
+            }
+            controls.setVisibility(visibility);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (inputManager != null) {
+            inputManager.unregisterInputDeviceListener(this);
+        }
+        super.onDestroy();
     }
 
     @Override
@@ -53,8 +128,12 @@ public class GameActivity extends SDLActivity {
     protected boolean onUnhandledMessage(int command, Object param) {
         if (command == COMMAND_USER + 1 && param instanceof Integer) {
             int state = (Integer) param;
-            if (controls != null)
+            // SDL can also open gamepads directly via HID, outside Android's device list.
+            hasSdlGamepad = (state & 4) != 0;
+            if (controls != null) {
                 controls.setGameState((state & 1) != 0, (state & 2) != 0);
+                updateTouchControlsVisibility();
+            }
             return true;
         }
         // The game reports a failed mission: (failures << 1) | skipAvailable, or
@@ -114,6 +193,8 @@ public class GameActivity extends SDLActivity {
             missionDialog = null;
         }
     }
+
+    private static native void nativeSetPhysicalInputDevices(boolean keyboard, boolean mouse, boolean gamepad);
 
     private static native void nativeMissionRetry();
 
